@@ -149,6 +149,12 @@ public actor FakeTransport: HIDTransport {
             },
             delay: .milliseconds(30)
         )
+        let link = Rule(
+            "rf link",
+            matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.rfLink },
+            replies: { _ in [rfLinkReport(linked: true)] },
+            delay: .milliseconds(10)
+        )
         let deviceInfo = Rule(
             "device info",
             matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.deviceInformation },
@@ -178,7 +184,24 @@ public actor FakeTransport: HIDTransport {
             },
             delay: .milliseconds(20)
         )
-        return FakeTransport(rules: [status, deviceInfo, buttonMap, ack])
+        return FakeTransport(rules: [status, link, deviceInfo, buttonMap, ack])
+    }
+
+    /// A `c0 09` reply: `cc` linked, `dd` not linked.
+    public static func rfLinkReport(linked: Bool) -> [UInt8] {
+        var report = [UInt8](repeating: 0, count: Packet.size)
+        report[0] = ProtocolConstants.Family.get
+        report[1] = ProtocolConstants.Sub.rfLink
+        report[2] = 1
+        report[4] = linked ? ProtocolConstants.rfLinkedMarker : ProtocolConstants.rfNotLinkedMarker
+        return report
+    }
+
+    /// The `c0 0a` failure the dongle sends while the mouse is not linked: `c0 0a 03 00 ec fa 0d`.
+    public static func statusNotLinkedReport() -> [UInt8] {
+        var report = [UInt8](repeating: 0, count: Packet.size)
+        report[0...6] = [0xC0, 0x0A, 0x03, 0x00, 0xEC, 0xFA, 0x0D]
+        return report
     }
 
     /// A `c0 00` reply: firmware 1.0.0.3, profile 1, 1000 Hz, factory DPI stages.

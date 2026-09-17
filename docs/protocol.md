@@ -29,7 +29,13 @@ The Windows plugin's own product ID (`deviceManager.PPid`) is embedded in every 
   dongle this is interface 2. Report descriptor (verified, plan session):
   `06 00 ff 09 01 a1 01 09 02 15 00 26 ff 00 75 08 95 40 81 02 09 03 15 00 26 ff 00 75 08 95 40 91 02 c0`
   — one 64-byte Input report and one 64-byte Output report, no report IDs, no Feature reports.
-- Write: `IOHIDDeviceSetReport(kIOHIDReportTypeOutput, reportID 0, 64 bytes)`. Windows uses plain
+- Write: `IOHIDDeviceSetReport(kIOHIDReportTypeOutput, reportID 0, 64 bytes)` — verified
+  (`01-dongle-only-*.jsonl`): the dongle echoes within about 10 ms.
+- macOS delivery: input reports arrive only with the run-loop API (`IOHIDManagerScheduleWithRunLoop`
+  + per-device `IOHIDDeviceRegisterInputReportCallback`). With `IOHIDManagerSetDispatchQueue` no
+  report was ever delivered, and registering a device callback after activation trips an IOKit
+  assertion — verified 2026-09-17.
+- Windows write path: plain
   `WriteFile` on the interface (`Alienware_Peripherals_Common.HidHelper.WriteData`). `SetFeature`
   exists in the helper but the AW620M plugin never calls it.
 - Read: input reports arrive on the same interface. Windows reads with a 500 ms timeout
@@ -38,8 +44,10 @@ The Windows plugin's own product ID (`deviceManager.PPid`) is embedded in every 
   up to 6 times when no matching echo arrives within 500 ms (`MouseDevice.sendHid`).
 - No handshake, unlock or session command exists. The first packet the plugin sends after opening
   is `c0 09` (RF link) followed by `c0 00` (device information).
-- Mouse awake requirement: `unknown`. The dongle answers `c0 0a` and `c0 09` itself; whether it
-  answers `0x40` writes while the mouse sleeps has not been observed.
+- Mouse awake requirement — verified for reads (`01-dongle-only-status.jsonl`,
+  `01-dongle-only-buttons.jsonl`): while the mouse is off or asleep the dongle itself answers
+  `c0 09` and `c0 00`, and rejects commands that need the mouse (`c0 0a`, `c0 02`) at once with
+  the failure echo `… 03 00 ec fa 0d`. Writes (`0x40`) in that state: not yet observed.
 - macOS: opening the interface needs Input Monitoring (TCC `ListenEvent`); `IOHIDDeviceOpen`
   returns `kIOReturnNotPermitted` (0xE00002E2) otherwise. Verified in the AW620M-Battery project
   (node-hid) and expected for this app.
@@ -56,13 +64,17 @@ The Windows plugin's own product ID (`deviceManager.PPid`) is embedded in every 
 
 Reply / echo (`MouseDevice.commonStatus`):
 
-- The device answers every command with a report whose `[0]` and `[1]` equal the command's.
-  Reads carry their data from `[4]` on; writes echo the command.
-- `[5] == 0xFA` marks a failure; `[6]` is the device's error code (values `unknown`).
+- The device answers every command with a report whose `[0]` and `[1]` equal the command's —
+  verified. Reads carry their data from `[4]` on and put the payload length in `[2]`
+  (`c0 09` → 1, `c0 00` → 0x20); writes echo the command.
+- `[5] == 0xFA` marks a failure; `[6]` is the device's error code — verified. Known code:
+  `0x0D` = the mouse is not linked to the dongle. A failure echo looks like
+  `<cmd> <sub> 03 00 ec fa 0d`. Unknown first bytes (`00 …`, `01 …`) get the same failure echo.
 - No checksum, sequence number or CRC.
 - Unsolicited notifications use family `0xC0`: `c0 07` button events, `c0 09` link changes,
   `c0 0a` battery (all `decompiled`, `SettingsDevice.getKeyActionCallbackHid`). The AW620M-Battery
-  project observed a `c0 0a` push about every 30 s (`unverified` here).
+  project observed a `c0 0a` push about every 30 s (`unverified` here). With the mouse off the
+  dongle sends nothing unsolicited (verified, 20 s passive capture `00-baseline-dongle-only.jsonl`).
 
 Windows constants: `MouseDevice.maxRetries = 6`, `batteryCheckTimer = 5` (seconds).
 
@@ -91,7 +103,8 @@ the level from `[4]`; the plugin does not call it.
 
 ### `c0 09` RF link — decompiled (`MouseDevice.GetRFConnectionStatus`)
 
-Request: `c0 09 00 00`. Reply and push: `[4] == 0xCC` means the mouse is linked.
+Request: `c0 09 00 00`. Reply and push: `[4] == 0xCC` means the mouse is linked. Verified for the
+not-linked case: reply `c0 09 01 00 dd` (`01-dongle-only-rflink.jsonl`).
 The plugin sends this once at start (`DeviceConnectionDetector` constructor) and reacts to the
 push by refreshing the battery.
 
@@ -120,6 +133,11 @@ Reply (60-byte struct starting at `[4]`):
 | `[35]` | motion detection (1 = on) |
 
 Sent at plugin start and after every DPI-button notification.
+
+Verified with the mouse off (`01-dongle-only-info.jsonl`): reply `c0 00 20 00 00 03 00 00 2d 30 …`
+with `[29…32] = 00 03 00 00` — dongle firmware `0.3.0.0` (matches USB `bcdDevice` 0x0300), product
+ID `2d 30`, and zeros for every mouse-side field. Offsets `[4…9]` and `[29…32]` are confirmed; the
+mouse-side fields need the mouse linked.
 
 ## 6. DPI
 
@@ -299,7 +317,8 @@ The tools refuse these unless `--i-know` is given; the app never sends the first
 
 1. Battery push layout: `[10]` (decompiled) versus `[5]` (AW620M-Battery). Needs `hidprobe listen`.
 2. Which button IDs 6…10 the AW620M reports in `c0 02`, and what the factory map looks like.
-3. Whether `0x40` writes are acknowledged while the mouse sleeps (dongle-only state).
+3. Reads are rejected with `fa 0d` while the mouse sleeps (answered). Still open: are `0x40` writes
+   rejected the same way?
 4. Whether lighting writes persist across a dongle re-plug without `40 60`.
 5. Error codes in `[6]` after `0xFA`.
 6. Sleep timer command.

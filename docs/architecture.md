@@ -25,7 +25,11 @@ two files and the parsers change, nothing else.
 
 ## Transport
 
-`HIDQueueContext` owns an `IOHIDManager` scheduled on one serial dispatch queue. Matching uses
+`HIDQueueContext` owns an `IOHIDManager` scheduled on the CFRunLoop of one dedicated thread;
+every IOKit call and all mutable state live on that thread, and public methods hop onto it with
+`CFRunLoopPerformBlock`. The dispatch-queue mode of IOHIDManager was tried first and rejected: on
+the real dongle it never delivered input reports, and registering a per-device report callback
+after activation trips an IOKit assertion. Matching uses
 `DeviceUsagePage`/`DeviceUsage` = `0xFF00`/`1` plus vendor and product IDs, so only the
 configuration interface is ever opened; the mouse and keyboard interfaces are never touched.
 Devices are opened one by one with `IOHIDDeviceOpen(kIOHIDOptionsTypeNone)` (non-exclusive) so
@@ -38,9 +42,12 @@ the error code (`kIOReturnNotPermitted` for a missing Input Monitoring grant,
 `MouseDevice.send` takes a FIFO gate (one packet in flight), registers a reply stream before
 writing, then races the matching reply against `RetryPolicy.replyTimeout`. Only a timeout is
 retried (3 attempts, 150/400/1000 ms); permission and exclusive-access failures surface at once.
-Commands that touch the mouse (`Command.requiresMouseAwake`) throw `mouseAsleep` when the last
-status said the mouse has no RF link, so the UI can say "move the mouse" instead of waiting
-through three retries. A `0xFA` echo becomes `deviceRejected`.
+On attach the actor asks for the RF link (`c0 09`) and, only when the mouse is linked, for the
+battery (`c0 0a`); while not linked it polls the link every 5 s, and a "linked" push triggers a
+status request at once. Commands that touch the mouse (`Command.requiresMouseAwake`) throw
+`mouseAsleep` when the mouse is known to be unlinked, so the UI can say "move the mouse" instead
+of waiting through retries. A `0xFA` echo becomes `mouseAsleep` for code `0x0D` and
+`deviceRejected` otherwise.
 
 ## Sync policy
 

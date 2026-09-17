@@ -86,11 +86,7 @@ final class DeviceCoordinator {
     }
 
     func refreshStatus() async {
-        do {
-            try await device.requestStatus()
-        } catch {
-            state.lastError = String(describing: error)
-        }
+        await device.refreshLinkAndStatus()
     }
 
     // MARK: Settings sync
@@ -315,19 +311,26 @@ final class DeviceCoordinator {
             state.batteryPercent = status.batteryPercent
             state.isCharging = status.isCharging
             state.lastStatusDate = Date()
-            state.connection = status.isMouseLinked ? .linked : .dongleOnlyMouseOff
-            if status.isMouseLinked, state.deviceSettings == nil, !state.isLoadingSettings {
+            state.connection = .linked
+            if state.deviceSettings == nil, !state.isLoadingSettings {
                 Task { await loadFromDevice() }
+            }
+        case .link(let linked):
+            if linked {
+                state.connection = .linked
+                if state.deviceSettings == nil, !state.isLoadingSettings {
+                    Task { await loadFromDevice() }
+                }
+            } else {
+                state.connection = .dongleOnlyMouseOff
+                state.batteryPercent = nil
+                state.isCharging = false
+                state.deviceSettings = nil
             }
         case .report(_, let response):
             switch response {
             case .buttonEvent(let event) where event.kind == .dpiUp || event.kind == .dpiDown:
                 Task { await refreshDeviceInformation() }
-            case .rfLink(let link):
-                state.connection = link.isLinked ? .linked : .dongleOnlyMouseOff
-                if link.isLinked, state.deviceSettings == nil, !state.isLoadingSettings {
-                    Task { await loadFromDevice() }
-                }
             default:
                 break
             }

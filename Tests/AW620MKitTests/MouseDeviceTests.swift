@@ -4,7 +4,13 @@ import Testing
 
 @Suite struct MouseDeviceTests {
     static func statusRule(battery: Int = 60, linked: Bool = true, delay: Duration = .zero, dropFirst: Int = 0) -> FakeTransport.Rule {
-        .firstByte(0xC0, replies: [FakeTransport.statusReport(battery: battery, linked: linked)], delay: delay, dropFirst: dropFirst)
+        FakeTransport.Rule("status", matches: { $0[0] == 0xC0 && $0[1] == 0x0A },
+                           replies: { _ in [linked ? FakeTransport.statusReport(battery: battery) : FakeTransport.statusNotLinkedReport()] },
+                           delay: delay, dropFirst: dropFirst)
+    }
+
+    static func linkRule(linked: Bool = true) -> FakeTransport.Rule {
+        FakeTransport.Rule("link", matches: { $0[0] == 0xC0 && $0[1] == 0x09 }, replies: { _ in [FakeTransport.rfLinkReport(linked: linked)] })
     }
 
     static func ackRule(_ family: UInt8 = 0x40, failed: Bool = false, code: UInt8 = 0) -> FakeTransport.Rule {
@@ -38,6 +44,23 @@ import Testing
         }
     }
 
+    /// Waits for the first event matching `predicate`, or returns nil after `timeout`.
+    static func first(in stream: AsyncStream<MouseDevice.Event>, timeout: Duration = .seconds(2), where predicate: @escaping @Sendable (MouseDevice.Event) -> Bool) async -> MouseDevice.Event? {
+        await withTaskGroup(of: MouseDevice.Event?.self) { group in
+            group.addTask {
+                for await event in stream where predicate(event) { return event }
+                return nil
+            }
+            group.addTask {
+                try? await Task.sleep(for: timeout)
+                return nil
+            }
+            let result = await group.next() ?? nil
+            group.cancelAll()
+            return result
+        }
+    }
+
     @Test func statusReplyIsParsed() async throws {
         let transport = FakeTransport(rules: [Self.statusRule(battery: 42)])
         let device = MouseDevice(transport: transport, policy: .test)
@@ -49,18 +72,24 @@ import Testing
         await device.stop()
     }
 
-    @Test func attachTriggersStatusRequest() async throws {
-        let transport = FakeTransport(rules: [Self.statusRule(battery: 77)])
+    @Test func attachQueriesLinkThenStatus() async throws {
+        let transport = FakeTransport(rules: [Self.linkRule(), Self.statusRule(battery: 77)])
         let device = MouseDevice(transport: transport, policy: .testWithAutoStatus)
         let events = await device.events()
         try await device.start()
-        let collected = await Self.collect(events, count: 2)
-        #expect(collected.count == 2)
-        if case .attached = collected[0] {} else { Issue.record("first event should be attached") }
-        if case .status(let s) = collected[1] { #expect(s.batteryPercent == 77) } else { Issue.record("second event should be status") }
+        let collected = await Self.collect(events, count: 5)
+        let kinds = collected.map { event -> String in
+            switch event {
+            case .attached: "attached"
+            case .link(let linked): "link(\(linked))"
+            case .status(let s): "status(\(s.batteryPercent))"
+            case .report: "report"
+            default: "other"
+            }
+        }
+        #expect(kinds.filter { $0 != "report" } == ["attached", "link(true)", "status(77)"])
         let writes = await transport.writes
-        #expect(writes.count == 1)
-        #expect(writes[0][0] == 0xC0 && writes[0][1] == 0x0A)
+        #expect(writes.map { $0[1] } == [0x09, 0x0A])
         await device.stop()
     }
 
@@ -122,18 +151,36 @@ import Testing
     }
 
     @Test func asleepMouseRefusesWrites() async throws {
-        let transport = FakeTransport(rules: [Self.statusRule(linked: false), Self.ackRule()])
+        let transport = FakeTransport(rules: [Self.linkRule(linked: false), Self.statusRule(linked: false), Self.ackRule()])
         let device = MouseDevice(transport: transport, policy: .testWithAutoStatus)
         let events = await device.events()
         try await device.start()
-        _ = await Self.collect(events, count: 2)
+        _ = await Self.collect(events, count: 3) // attached, link(false), report
+        #expect(await device.isMouseLinked == false)
         await transport.clearWrites()
         await #expect(throws: DeviceError.mouseAsleep) {
             try await device.apply(MouseSettings.Diff(dpi: .factoryDefault, pollingRate: nil, lighting: [:], buttons: [:]))
         }
         #expect(await transport.writes.isEmpty)
-        // Status queries still work while asleep.
-        _ = try await device.requestStatus()
+        // A status query is still sent; the dongle answers `fa 0d`, which maps to mouseAsleep.
+        await #expect(throws: DeviceError.mouseAsleep) {
+            try await device.requestStatus()
+        }
+        #expect(await transport.writes.count == 1)
+        await device.stop()
+    }
+
+    @Test func linkPushTriggersStatus() async throws {
+        let transport = FakeTransport(rules: [Self.linkRule(linked: false), Self.statusRule(battery: 88)])
+        let device = MouseDevice(transport: transport, policy: .testWithAutoStatus)
+        let events = await device.events()
+        try await device.start()
+        _ = await Self.collect(events, count: 3)
+        await transport.emit(FakeTransport.rfLinkReport(linked: true))
+        let next = await Self.collect(events, count: 4)
+        let sawStatus = next.contains { if case .status(let s) = $0 { s.batteryPercent == 88 } else { false } }
+        #expect(sawStatus)
+        #expect(await device.isMouseLinked == true)
         await device.stop()
     }
 
@@ -144,8 +191,8 @@ import Testing
         try await device.start()
         _ = await Self.collect(events, count: 1)
         await transport.emit(FakeTransport.statusReport(battery: 33, linked: true))
-        let next = await Self.collect(events, count: 1)
-        if case .status(let s) = next.first { #expect(s.batteryPercent == 33) } else { Issue.record("expected status event") }
+        let status = await Self.first(in: events) { if case .status = $0 { true } else { false } }
+        if case .status(let s) = status { #expect(s.batteryPercent == 33) } else { Issue.record("expected status event") }
         #expect(await device.lastStatus?.batteryPercent == 33)
         await device.stop()
     }
@@ -199,8 +246,8 @@ import Testing
         #expect(await device.info == nil)
         let events = await device.events()
         try await device.start()
-        let collected = await Self.collect(events, count: 1)
-        if case .attached = collected.first {} else { Issue.record("expected attached after restart") }
+        let attached = await Self.first(in: events) { if case .attached = $0 { true } else { false } }
+        #expect(attached != nil, "expected attached after restart")
         let status = try await device.requestStatus()
         #expect(status.batteryPercent == 50)
         await device.stop()

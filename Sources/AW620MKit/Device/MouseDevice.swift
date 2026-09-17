@@ -7,6 +7,8 @@ public actor MouseDevice {
         case attached(DeviceInfo)
         case detached
         case status(StatusReport)
+        /// RF link between dongle and mouse changed or was confirmed (`c0 09`, or `fa 0d` on a query).
+        case link(Bool)
         /// Every input report, raw and parsed. Status reports are also delivered as `.status`.
         case report([UInt8], Response)
         case openFailed(TransportError)
@@ -19,6 +21,8 @@ public actor MouseDevice {
     public private(set) var lastStatus: StatusReport?
     public private(set) var lastStatusDate: Date?
     public private(set) var lastOpenFailure: TransportError?
+    /// Nil until the dongle has answered a link query. A wired mouse is always linked.
+    public private(set) var isMouseLinked: Bool?
 
     private var subscribers: [UUID: AsyncStream<Event>.Continuation] = [:]
     private var pumpTask: Task<Void, Never>?
@@ -93,9 +97,6 @@ public actor MouseDevice {
 
     public var isAttached: Bool { info != nil }
 
-    /// True when the last status report said the mouse is linked to the dongle.
-    /// Nil when no status has been seen yet.
-    public var isMouseAwake: Bool? { lastStatus?.isMouseLinked }
 
     // MARK: Incoming
 
@@ -104,14 +105,16 @@ public actor MouseDevice {
         case .attached(let deviceInfo):
             info = deviceInfo
             lastOpenFailure = nil
+            isMouseLinked = deviceInfo.isWired ? true : nil
             publish(.attached(deviceInfo))
             startRefreshTimer()
             if policy.requestStatusOnAttach {
-                Task { _ = try? await self.requestStatus() }
+                Task { await self.refreshLinkAndStatus() }
             }
         case .detached:
             info = nil
             lastStatus = nil
+            isMouseLinked = nil
             refreshTask?.cancel()
             refreshTask = nil
             pendingReplies?.finish()
@@ -120,10 +123,24 @@ public actor MouseDevice {
         case .inputReport(let bytes):
             pendingReplies?.yield(bytes)
             let response = ResponseParser.parse(bytes)
-            if case .status(let status) = response {
+            switch response {
+            case .status(let status):
                 lastStatus = status
                 lastStatusDate = Date()
+                setLinked(true)
                 publish(.status(status))
+            case .rfLink(let link):
+                let wasLinked = isMouseLinked
+                setLinked(link.isLinked)
+                // An unsolicited "linked" push: fetch the battery right away.
+                if link.isLinked, wasLinked == false, policy.requestStatusOnAttach {
+                    Task { _ = try? await self.requestStatus() }
+                }
+            case .ack(_, _, true, ProtocolConstants.errorMouseNotLinked):
+                // Any command that needs the mouse is rejected with `fa 0d` while it is off or asleep (§3).
+                setLinked(false)
+            default:
+                break
             }
             publish(.report(bytes, response))
         case .openFailed(_, let error):
@@ -132,14 +149,32 @@ public actor MouseDevice {
         }
     }
 
+    private func setLinked(_ linked: Bool) {
+        guard isMouseLinked != linked else { return }
+        isMouseLinked = linked
+        if !linked { lastStatus = nil }
+        publish(.link(linked))
+    }
+
+    /// Asks the dongle for the link state and, when the mouse is linked, for the battery status.
+    public func refreshLinkAndStatus() async {
+        guard let info else { return }
+        if !info.isWired {
+            guard let link = try? await requestRFLink(), link.isLinked else { return }
+        }
+        _ = try? await requestStatus()
+    }
+
     private func startRefreshTimer() {
         refreshTask?.cancel()
-        guard let interval = policy.statusRefreshInterval else { return }
-        refreshTask = Task {
+        guard policy.statusRefreshInterval != nil || policy.linkPollInterval != nil else { return }
+        refreshTask = Task { [policy] in
             while !Task.isCancelled {
+                let linked = self.isMouseLinked == true
+                guard let interval = linked ? policy.statusRefreshInterval : (policy.linkPollInterval ?? policy.statusRefreshInterval) else { return }
                 try? await Task.sleep(for: interval)
                 guard !Task.isCancelled else { return }
-                _ = try? await self.requestStatus()
+                await self.refreshLinkAndStatus()
             }
         }
     }
@@ -212,7 +247,7 @@ public actor MouseDevice {
     @discardableResult
     public func run(_ command: Command) async throws -> [[UInt8]] {
         guard let info else { throw DeviceError.notAttached }
-        if command.requiresMouseAwake, lastStatus?.isMouseLinked == false {
+        if command.requiresMouseAwake, isMouseLinked == false {
             throw DeviceError.mouseAsleep
         }
         var replies: [[UInt8]] = []
@@ -222,6 +257,9 @@ public actor MouseDevice {
             }
             if let reply = try await send(step.packet, expectingReply: step.replyMatcher) {
                 if case .ack(_, _, true, let code) = ResponseParser.parse(reply) {
+                    if code == ProtocolConstants.errorMouseNotLinked {
+                        throw DeviceError.mouseAsleep
+                    }
                     throw DeviceError.deviceRejected(command: command, code: code)
                 }
                 replies.append(reply)

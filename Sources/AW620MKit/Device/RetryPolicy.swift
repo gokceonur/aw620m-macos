@@ -10,10 +10,12 @@ public struct RetryPolicy: Sendable {
     public var replyTimeout: Duration
     /// How often to ask for a status report while attached. Nil disables the timer.
     public var statusRefreshInterval: Duration?
-    /// Ask for a status report as soon as a device attaches.
+    /// Ask for link state and status as soon as a device attaches.
     public var requestStatusOnAttach: Bool
+    /// How often to ask for the RF link state while the mouse is not linked. Nil disables it.
+    public var linkPollInterval: Duration?
 
-    public init(maxAttempts: Int, backoff: [Duration], replyTimeout: Duration, statusRefreshInterval: Duration?, requestStatusOnAttach: Bool = true) {
+    public init(maxAttempts: Int, backoff: [Duration], replyTimeout: Duration, statusRefreshInterval: Duration?, requestStatusOnAttach: Bool = true, linkPollInterval: Duration? = nil) {
         precondition(maxAttempts >= 1)
         precondition(!backoff.isEmpty)
         self.maxAttempts = maxAttempts
@@ -21,6 +23,7 @@ public struct RetryPolicy: Sendable {
         self.replyTimeout = replyTimeout
         self.statusRefreshInterval = statusRefreshInterval
         self.requestStatusOnAttach = requestStatusOnAttach
+        self.linkPollInterval = linkPollInterval
     }
 
     public func backoff(afterAttempt attempt: Int) -> Duration {
@@ -31,7 +34,19 @@ public struct RetryPolicy: Sendable {
         maxAttempts: 3,
         backoff: [.milliseconds(150), .milliseconds(400), .milliseconds(1000)],
         replyTimeout: .milliseconds(750),
-        statusRefreshInterval: .seconds(30)
+        statusRefreshInterval: .seconds(30),
+        linkPollInterval: .seconds(5)
+    )
+
+    /// Default timings without any automatic traffic: no query on attach, no timers.
+    /// Used by hidprobe so captures contain only what the user asked for.
+    public static let passive = RetryPolicy(
+        maxAttempts: 3,
+        backoff: [.milliseconds(150), .milliseconds(400), .milliseconds(1000)],
+        replyTimeout: .milliseconds(750),
+        statusRefreshInterval: nil,
+        requestStatusOnAttach: false,
+        linkPollInterval: nil
     )
 
     /// Fast timings for unit tests; no automatic status request on attach.

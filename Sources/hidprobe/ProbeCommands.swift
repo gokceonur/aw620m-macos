@@ -135,7 +135,7 @@ enum ProbeCommands {
     /// `recorder` until the returned task is cancelled.
     static func openDevice(recorder: Recorder, logUnsolicited: Bool = true) async throws -> (MouseDevice, Task<Int, Never>) {
         try ensurePermission()
-        let device = MouseDevice(transport: IOKitHIDTransport(), policy: .default)
+        let device = MouseDevice(transport: IOKitHIDTransport(), policy: .passive)
         let events = await device.events()
         let logger = Task { () -> Int in
             var count = 0
@@ -228,7 +228,7 @@ enum ProbeCommands {
     static func parseScript(_ text: String) throws -> [ScriptLine] {
         var lines: [ScriptLine] = []
         for (number, raw) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-            let line = raw.split(separator: "#", maxSplits: 1).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+            let line = raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
             if line.isEmpty { continue }
             if line.hasPrefix("sleep") {
                 let ms = Int(line.dropFirst(5).trimmingCharacters(in: .whitespaces)) ?? 0

@@ -85,6 +85,11 @@ public enum ProtocolConstants {
 
     /// `c0 09` reply/push: payload byte at wire[4] equals this when the mouse is linked.
     public static let rfLinkedMarker: UInt8 = 0xCC
+    /// `c0 09` reply while the mouse is off or asleep. `verified` (01-readback-rflink.jsonl).
+    public static let rfNotLinkedMarker: UInt8 = 0xDD
+    /// Error code after `0xFA` when a command needs the mouse but the dongle has no RF link.
+    /// `verified`: `c0 0a` answers `c0 0a 03 00 ec fa 0d` in that state (01-readback-status.jsonl).
+    public static let errorMouseNotLinked: UInt8 = 0x0D
 
     /// `c0 07` push: a button slot at wire[4…13] equals this while that button is held.
     public static let buttonPressedMarker: UInt8 = 0xB0

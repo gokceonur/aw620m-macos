@@ -4,6 +4,7 @@ public extension MouseDevice {
     /// Asks the dongle for a status report and returns it. Also updates `lastStatus`.
     @discardableResult
     func requestStatus() async throws -> StatusReport {
+        // While the mouse is off or asleep the dongle answers `fa 0d`; `run` turns that into `mouseAsleep`.
         let replies = try await run(.requestStatus)
         guard let bytes = replies.last, let status = StatusReport.parse(bytes) else {
             throw DeviceError.badReply(replies.last ?? [])
