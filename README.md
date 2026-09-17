@@ -1,0 +1,46 @@
+# AW620M for macOS
+
+A native macOS menu bar app for the **Dell Alienware AW620M** wireless gaming mouse. Dell's
+Alienware Command Center only runs on Windows; this app talks to the mouse (through its 2.4 GHz
+dongle or the USB cable) directly over HID, with no third-party dependencies.
+
+Features planned for v1: battery in the menu bar, DPI stages and polling rate, the three RGB
+lighting zones, button assignments, and onboard profiles.
+
+## Requirements
+
+- macOS 14 or later, Xcode 26 / Swift 6 toolchain
+- The AW620M dongle (USB `413c:302d`) or the mouse on its cable (`413c:302e`)
+- Input Monitoring permission for the app (macOS treats the dongle's configuration channel like a
+  keyboard; the app only opens that vendor channel and never reads keystrokes or pointer movement)
+
+## Build and run
+
+```sh
+swift build                      # library, app and probe tool
+swift test                       # unit tests (no hardware needed)
+swift run AW620M --demo          # the app with a fake mouse, no permission prompt
+scripts/run.sh                   # bundle + sign + launch the real app
+swift run hidprobe list          # which HID interfaces macOS sees
+```
+
+`scripts/bundle.sh` signs with an *Apple Development* identity when one is available
+(`AW620M_SIGN_IDENTITY` overrides the choice). Ad-hoc signatures change on every build and make
+macOS ask for Input Monitoring again; `scripts/reset-tcc.sh` clears the entry on purpose.
+
+## Protocol
+
+`docs/protocol.md` documents the 64-byte report protocol of the configuration interface, with a
+status per command: `decompiled` (read from Dell's Windows software), `verified` (confirmed on the
+mouse with a capture in `docs/captures/`) or `unknown`. `hidprobe` is the tool used to verify it.
+
+This is an interoperability project for hardware the author owns. Dell's binaries, extracted
+files and decompiled output are not part of this repository.
+
+## Layout
+
+- `Sources/AW620MKit` — transport (IOKit HID), protocol, models, device actor, persistence
+- `Sources/AW620M` — SwiftUI menu bar app
+- `Sources/hidprobe` — command-line probe for hardware verification
+- `Tests/AW620MKitTests` — Swift Testing suites and fixtures
+- `docs/` — protocol, architecture, verification checklist, captures

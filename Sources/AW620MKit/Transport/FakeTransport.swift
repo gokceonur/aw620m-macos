@@ -1,0 +1,207 @@
+import Foundation
+
+/// In-memory transport for tests and the `--demo` mode.
+///
+/// Rules decide how a written packet is answered. `writes` records every packet in order.
+public actor FakeTransport: HIDTransport {
+    public struct Rule: Sendable {
+        public let name: String
+        public let matches: @Sendable (Packet) -> Bool
+        public let replies: @Sendable (Packet) -> [[UInt8]]
+        public let delay: Duration
+        /// Ignore this many matching writes before starting to reply (simulates lost packets).
+        public var dropFirst: Int
+
+        public init(
+            _ name: String,
+            matches: @escaping @Sendable (Packet) -> Bool,
+            replies: @escaping @Sendable (Packet) -> [[UInt8]],
+            delay: Duration = .zero,
+            dropFirst: Int = 0
+        ) {
+            self.name = name
+            self.matches = matches
+            self.replies = replies
+            self.delay = delay
+            self.dropFirst = dropFirst
+        }
+
+        /// Answers packets whose first byte is `opcode` with fixed replies.
+        public static func firstByte(_ opcode: UInt8, replies: [[UInt8]], delay: Duration = .zero, dropFirst: Int = 0) -> Rule {
+            Rule(String(format: "firstByte 0x%02x", opcode), matches: { $0[0] == opcode }, replies: { _ in replies }, delay: delay, dropFirst: dropFirst)
+        }
+    }
+
+    public nonisolated let events: AsyncStream<TransportEvent>
+    private let continuation: AsyncStream<TransportEvent>.Continuation
+
+    public private(set) var writes: [Packet] = []
+    public private(set) var isStarted = false
+    public private(set) var attachedInfo: DeviceInfo?
+    private var rules: [Rule] = []
+    private let attachOnStart: DeviceInfo?
+    private var replyTasks: [Task<Void, Never>] = []
+
+    public init(rules: [Rule] = [], attachOnStart: DeviceInfo? = .demoDongle) {
+        let (stream, continuation) = AsyncStream<TransportEvent>.makeStream()
+        events = stream
+        self.continuation = continuation
+        self.rules = rules
+        self.attachOnStart = attachOnStart
+    }
+
+    // MARK: HIDTransport
+
+    public func start() async throws {
+        isStarted = true
+        if let info = attachOnStart {
+            attach(info)
+        }
+    }
+
+    public func stop() async {
+        isStarted = false
+        for task in replyTasks { task.cancel() }
+        replyTasks.removeAll()
+        if let info = attachedInfo {
+            attachedInfo = nil
+            continuation.yield(.detached(info))
+        }
+    }
+
+    public func write(_ packet: Packet) async throws {
+        guard attachedInfo != nil else { throw TransportError.notAttached }
+        writes.append(packet)
+        for index in rules.indices where rules[index].matches(packet) {
+            if rules[index].dropFirst > 0 {
+                rules[index].dropFirst -= 1
+                return
+            }
+            let replies = rules[index].replies(packet)
+            let delay = rules[index].delay
+            let task = Task { [continuation] in
+                if delay > .zero {
+                    try? await Task.sleep(for: delay)
+                }
+                guard !Task.isCancelled else { return }
+                for reply in replies {
+                    continuation.yield(.inputReport(reply))
+                }
+            }
+            replyTasks.append(task)
+            return
+        }
+    }
+
+    // MARK: Test controls
+
+    public func attach(_ info: DeviceInfo = .demoDongle) {
+        attachedInfo = info
+        continuation.yield(.attached(info))
+    }
+
+    public func detach() {
+        guard let info = attachedInfo else { return }
+        attachedInfo = nil
+        continuation.yield(.detached(info))
+    }
+
+    public func failOpen(_ error: TransportError, info: DeviceInfo = .demoDongle) {
+        continuation.yield(.openFailed(info, error))
+    }
+
+    /// Emits an unsolicited input report, like the dongle's periodic status push.
+    public func emit(_ report: [UInt8]) {
+        continuation.yield(.inputReport(report))
+    }
+
+    public func addRule(_ rule: Rule) {
+        rules.append(rule)
+    }
+
+    public func clearWrites() {
+        writes.removeAll()
+    }
+
+    // MARK: Demo
+
+    /// A `c0 0a` status report in the layout of `docs/protocol.md` §4.
+    public static func statusReport(battery: Int, linked: Bool = true, charging: Bool = false) -> [UInt8] {
+        var report = [UInt8](repeating: 0, count: Packet.size)
+        report[ProtocolConstants.Offset.family] = ProtocolConstants.Family.get
+        report[ProtocolConstants.Offset.sub] = ProtocolConstants.Sub.battery
+        report[ProtocolConstants.BatteryOffset.connected] = linked ? 1 : 0
+        report[ProtocolConstants.BatteryOffset.level] = UInt8(clamping: battery)
+        report[ProtocolConstants.BatteryOffset.charging] = charging ? ProtocolConstants.ChargingCode.charging : 0
+        return report
+    }
+
+    /// A transport that behaves like a linked mouse at 76 %, losing one percent per minute,
+    /// and acknowledges every other packet with an echo of its first byte.
+    public static func demo(startBattery: Int = 76) -> FakeTransport {
+        let started = Date()
+        let status = Rule(
+            "status",
+            matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.battery },
+            replies: { _ in
+                let elapsedMinutes = Int(Date().timeIntervalSince(started) / 60)
+                return [statusReport(battery: max(5, startBattery - elapsedMinutes))]
+            },
+            delay: .milliseconds(30)
+        )
+        let deviceInfo = Rule(
+            "device info",
+            matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.deviceInformation },
+            replies: { _ in [demoDeviceInformation()] },
+            delay: .milliseconds(30)
+        )
+        let buttonMap = Rule(
+            "button map",
+            matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.buttonMap },
+            replies: { _ in
+                var reply = [UInt8](repeating: 0, count: Packet.size)
+                reply[0] = ProtocolConstants.Family.get
+                reply[1] = ProtocolConstants.Sub.buttonMap
+                for index in 0..<10 { reply[ProtocolConstants.Offset.payload + index] = ButtonFunctionCode.factoryDefault }
+                return [reply]
+            },
+            delay: .milliseconds(30)
+        )
+        let ack = Rule(
+            "ack",
+            matches: { $0[0] == ProtocolConstants.Family.set },
+            replies: { packet in
+                var reply = [UInt8](repeating: 0, count: Packet.size)
+                reply[0] = packet[0]
+                reply[1] = packet[1]
+                return [reply]
+            },
+            delay: .milliseconds(20)
+        )
+        return FakeTransport(rules: [status, deviceInfo, buttonMap, ack])
+    }
+
+    /// A `c0 00` reply: firmware 1.0.0.3, profile 1, 1000 Hz, factory DPI stages.
+    public static func demoDeviceInformation(dpi: DPIStages = .factoryDefault, rate: PollingRate = .hz1000, profile: UInt8 = 1) -> [UInt8] {
+        typealias O = ProtocolConstants.DeviceInfoOffset
+        var reply = [UInt8](repeating: 0, count: Packet.size)
+        reply[0] = ProtocolConstants.Family.get
+        reply[1] = ProtocolConstants.Sub.deviceInformation
+        reply[2] = 0x3C
+        reply[O.firmwareVersion...(O.firmwareVersion + 3)] = [1, 0, 0, 3]
+        reply[O.productID] = UInt8(ProtocolConstants.dongleProductID & 0xFF)
+        reply[O.productID + 1] = UInt8(ProtocolConstants.dongleProductID >> 8)
+        reply[O.currentProfile] = profile
+        reply[O.reportRate] = rate.rawValue
+        reply[O.activeDPIIndex] = UInt8(dpi.activeIndex)
+        for (index, value) in dpi.values.enumerated() {
+            let units = UInt16(value / ProtocolConstants.dpiUnit)
+            reply[O.dpiLevels + index * 2] = UInt8(units & 0xFF)
+            reply[O.dpiLevels + index * 2 + 1] = UInt8(units >> 8)
+        }
+        reply[O.liftOffDistance] = 2
+        reply[O.rfMouseFirmware...(O.rfMouseFirmware + 3)] = [1, 0, 0, 5]
+        reply[O.rfDongleFirmware...(O.rfDongleFirmware + 3)] = [1, 0, 0, 7]
+        return reply
+    }
+}

@@ -1,0 +1,50 @@
+import AW620MKit
+import Foundation
+import Observation
+
+/// Everything the UI shows. Owned by the main actor; written only by `DeviceCoordinator`.
+@MainActor @Observable
+final class DeviceState {
+    enum Connection: Equatable {
+        /// No dongle (or wired mouse) is plugged in.
+        case noDongle
+        /// The interface is open but no status report has arrived yet.
+        case waitingForStatus
+        /// The dongle is present but the mouse is off, asleep or out of range.
+        case dongleOnlyMouseOff
+        case linked
+        /// macOS Input Monitoring permission is missing.
+        case permissionDenied
+        /// Another process (for example a node-hid daemon) holds the interface exclusively.
+        case busyElsewhere
+        case error(String)
+    }
+
+    var connection: Connection = .noDongle
+    var batteryPercent: Int?
+    var isCharging = false
+    var lastStatusDate: Date?
+    var deviceInfo: DeviceInfo?
+    var permission: InputMonitoringPermission.Status = .unknown
+    var isDemo = false
+    var lastError: String?
+
+    var isAttached: Bool {
+        switch connection {
+        case .waitingForStatus, .dongleOnlyMouseOff, .linked: true
+        default: false
+        }
+    }
+
+    var connectionDescription: String {
+        switch connection {
+        case .noDongle: "No dongle connected"
+        case .waitingForStatus: "Dongle connected, waiting for status"
+        case .dongleOnlyMouseOff: "Dongle connected, mouse off or asleep"
+        case .linked: "Mouse connected"
+        case .permissionDenied: "Input Monitoring permission required"
+        case .busyElsewhere: "Interface in use by another app"
+        case .error(let message): "Error: \(message)"
+        }
+    }
+}

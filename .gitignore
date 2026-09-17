@@ -1,0 +1,22 @@
+# Dell binaries, extracted files and decompile output never enter the repo.
+*.exe
+*.dll
+*.msi
+*.msix
+*.appx
+*.cab
+awcc/
+vendor/
+
+# Swift / Xcode
+.build/
+build/
+DerivedData/
+xcuserdata/
+*.xcodeproj
+*.xcworkspace
+.swiftpm/
+*.dSYM
+
+# macOS
+.DS_Store

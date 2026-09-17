@@ -1,0 +1,38 @@
+import AppKit
+import AW620MKit
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let state: DeviceState
+    let coordinator: DeviceCoordinator
+
+    override init() {
+        let isDemo = CommandLine.arguments.contains("--demo")
+            || ProcessInfo.processInfo.environment["AW620M_DEMO"] == "1"
+        let transport: any HIDTransport = isDemo ? FakeTransport.demo() : IOKitHIDTransport()
+        state = DeviceState()
+        state.isDemo = isDemo
+        coordinator = DeviceCoordinator(state: state, transport: transport)
+        super.init()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // A bare `swift run` binary has no Info.plist, so LSUIElement does not apply; hide the Dock icon here.
+        NSApp.setActivationPolicy(.accessory)
+        Task { await coordinator.start() }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        let coordinator = self.coordinator
+        let semaphore = DispatchSemaphore(value: 0)
+        Task.detached {
+            await coordinator.stop()
+            semaphore.signal()
+        }
+        _ = semaphore.wait(timeout: .now() + 1)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+}
