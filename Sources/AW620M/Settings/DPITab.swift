@@ -42,17 +42,28 @@ struct DPITab: View {
         .disabled(state.deviceSettings == nil && !state.isDemo && state.isLinked)
     }
 
+    static func position(forDPI dpi: Int) -> Double {
+        let low = Double(DPIStages.range.lowerBound), high = Double(DPIStages.range.upperBound)
+        return log(Double(dpi) / low) / log(high / low)
+    }
+
+    static func dpi(forPosition position: Double) -> Int {
+        let low = Double(DPIStages.range.lowerBound), high = Double(DPIStages.range.upperBound)
+        return DPIStages.normalize(Int((low * pow(high / low, min(max(position, 0), 1))).rounded()))
+    }
+
     private func stageRow(_ index: Int) -> some View {
         HStack {
             Text("Stage \(index + 1)")
                 .frame(width: 60, alignment: .leading)
+            // Logarithmic travel: half of the slider covers 100…1600, where most people work.
+            // The value snaps to the nearest 100; the text field is the precise input.
             Slider(
                 value: Binding(
-                    get: { Double(state.draft.dpi.values[index]) },
-                    set: { state.draft.dpi.values[index] = DPIStages.normalize(Int($0)) }
+                    get: { DPITab.position(forDPI: state.draft.dpi.values[index]) },
+                    set: { state.draft.dpi.values[index] = DPITab.dpi(forPosition: $0) }
                 ),
-                in: Double(DPIStages.range.lowerBound)...Double(DPIStages.range.upperBound),
-                step: Double(DPIStages.step)
+                in: 0...1
             )
             TextField(
                 "DPI",

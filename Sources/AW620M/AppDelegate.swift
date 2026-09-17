@@ -5,6 +5,7 @@ import AW620MKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let state: DeviceState
     let coordinator: DeviceCoordinator
+    let settings: SettingsWindowController
 
     override init() {
         let isDemo = CommandLine.arguments.contains("--demo")
@@ -13,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         state = DeviceState()
         state.isDemo = isDemo
         coordinator = DeviceCoordinator(state: state, transport: transport)
+        settings = SettingsWindowController(state: state, coordinator: coordinator)
         super.init()
     }
 
@@ -20,6 +22,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A bare `swift run` binary has no Info.plist, so LSUIElement does not apply; hide the Dock icon here.
         NSApp.setActivationPolicy(.accessory)
         Task { await coordinator.start() }
+        if CommandLine.arguments.contains("--show-settings") {
+            settings.show()
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -5,6 +5,7 @@ import SwiftUI
 struct MenuBarPopover: View {
     let state: DeviceState
     let coordinator: DeviceCoordinator
+    let settings: SettingsWindowController
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -138,12 +139,9 @@ struct MenuBarPopover: View {
 
     private var footer: some View {
         HStack {
-            SettingsLink {
-                Text("Settings…")
+            Button("Settings…") {
+                settings.show()
             }
-            .simultaneousGesture(TapGesture().onEnded {
-                NSApp.activate(ignoringOtherApps: true)
-            })
             Spacer()
             Button("Quit") {
                 NSApp.terminate(nil)

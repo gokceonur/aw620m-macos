@@ -15,8 +15,8 @@ struct SettingsWindow: View {
             DeviceTab(state: state, coordinator: coordinator)
                 .tabItem { Label("Device", systemImage: "computermouse") }
         }
-        .frame(width: 540)
         .padding()
+        .frame(width: 580, height: 620)
     }
 }
 

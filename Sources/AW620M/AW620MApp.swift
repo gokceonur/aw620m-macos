@@ -7,14 +7,10 @@ struct AW620MApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarPopover(state: delegate.state, coordinator: delegate.coordinator)
+            MenuBarPopover(state: delegate.state, coordinator: delegate.coordinator, settings: delegate.settings)
         } label: {
             MenuBarLabel(state: delegate.state)
         }
         .menuBarExtraStyle(.window)
-
-        Settings {
-            SettingsWindow(state: delegate.state, coordinator: delegate.coordinator)
-        }
     }
 }
