@@ -1,5 +1,6 @@
 import AppKit
 import AW620MKit
+import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -7,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let coordinator: DeviceCoordinator
     let settings: SettingsWindowController
     private var showSettingsSignal: DispatchSourceSignal?
+    private var debugSnapshot: DebugSnapshot?
 
     override init() {
         let isDemo = CommandLine.arguments.contains("--demo")
@@ -34,6 +36,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         source.resume()
         showSettingsSignal = source
+        // Demo only: `--select-profile 3` switches the profile two seconds after launch, so the
+        // profile UI can be checked from a script.
+        if state.isDemo, let index = CommandLine.arguments.firstIndex(of: "--select-profile"),
+           CommandLine.arguments.count > index + 1, let slot = Int(CommandLine.arguments[index + 1]) {
+            Task { [coordinator] in
+                try? await Task.sleep(for: .seconds(2))
+                await coordinator.selectProfile(slot)
+            }
+        }
+        debugSnapshot = DebugSnapshot { [state, coordinator, settings] in
+            AnyView(MenuBarPopover(state: state, coordinator: coordinator, settings: settings))
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -31,6 +31,10 @@ final class DeviceState {
 
     // MARK: Settings
 
+    /// The five profiles with their names and settings, as stored in `settings.json`.
+    var library: ProfileLibrary = .factoryDefault
+    /// The slot a profile switch is moving to, while the packets are on their way.
+    var switchingToSlot: Int?
     /// Firmware versions, active profile and the rest of the `c0 00` block.
     var deviceInformation: DeviceInformation?
     /// What the mouse holds, as far as it can be read (lighting comes from the settings file).
@@ -52,10 +56,22 @@ final class DeviceState {
 
     var isLinked: Bool { connection == .linked }
 
+    var activeProfile: MouseProfile { library.active }
+
+    /// The profile as the UI should draw it: the active one shows the draft, so that color edits
+    /// appear in the profile list while the user drags the color picker.
+    func displayedSettings(for profile: MouseProfile) -> MouseSettings {
+        profile.slot == library.activeSlot ? draft : profile.settings
+    }
+
     var isDirty: Bool {
         guard let deviceSettings else { return false }
         return !MouseSettings.diff(from: deviceSettings, to: draft).isEmpty
     }
+
+    /// True when the user changed something that Apply did not write yet. Unlike `isDirty`, this
+    /// stays false for a profile whose lighting was never written, where `isDirty` is always true.
+    var hasUnappliedEdits: Bool { draft != library.active.settings }
 
     var connectionDescription: String {
         switch connection {

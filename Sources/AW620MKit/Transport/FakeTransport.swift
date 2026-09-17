@@ -137,10 +137,12 @@ public actor FakeTransport: HIDTransport {
         return report
     }
 
-    /// A transport that behaves like a linked mouse at 76 %, losing one percent per minute,
-    /// and acknowledges every other packet with an echo of its first byte.
+    /// A transport that behaves like a linked mouse at 76 %, losing one percent per minute.
+    /// It keeps DPI, polling rate and the button map per onboard profile, so the profile UI can be
+    /// developed without hardware. Every other `0x40` packet is acknowledged with an echo.
     public static func demo(startBattery: Int = 76) -> FakeTransport {
         let started = Date()
+        let mouse = DemoMouse()
         let status = Rule(
             "status",
             matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.battery },
@@ -159,25 +161,20 @@ public actor FakeTransport: HIDTransport {
         let deviceInfo = Rule(
             "device info",
             matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.deviceInformation },
-            replies: { _ in [demoDeviceInformation()] },
+            replies: { _ in [mouse.deviceInformationReply()] },
             delay: .milliseconds(30)
         )
         let buttonMap = Rule(
             "button map",
             matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.buttonMap },
-            replies: { _ in
-                var reply = [UInt8](repeating: 0, count: Packet.size)
-                reply[0] = ProtocolConstants.Family.get
-                reply[1] = ProtocolConstants.Sub.buttonMap
-                for index in 0..<10 { reply[ProtocolConstants.Offset.payload + index] = ButtonFunctionCode.factoryDefault }
-                return [reply]
-            },
+            replies: { _ in [mouse.buttonMapReply()] },
             delay: .milliseconds(30)
         )
         let ack = Rule(
             "ack",
             matches: { $0[0] == ProtocolConstants.Family.set },
             replies: { packet in
+                mouse.store(packet)
                 var reply = [UInt8](repeating: 0, count: Packet.size)
                 reply[0] = packet[0]
                 reply[1] = packet[1]
@@ -186,6 +183,69 @@ public actor FakeTransport: HIDTransport {
             delay: .milliseconds(20)
         )
         return FakeTransport(rules: [status, link, deviceInfo, buttonMap, ack])
+    }
+
+    /// The memory of the demo mouse. Rules run on the transport actor, but they are plain
+    /// `@Sendable` closures, so the state is guarded by a lock.
+    private final class DemoMouse: @unchecked Sendable {
+        private struct Slot {
+            var dpi = DPIStages.factoryDefault
+            var rate = PollingRate.hz1000
+            var functionCodes = [UInt8](repeating: ButtonFunctionCode.factoryDefault, count: 10)
+        }
+
+        private let lock = NSLock()
+        private var profile: UInt8 = 1
+        private var slots: [UInt8: Slot] = [:]
+
+        func store(_ packet: Packet) {
+            lock.lock()
+            defer { lock.unlock() }
+            let payload = ProtocolConstants.Offset.payload
+            var slot = slots[profile] ?? Slot()
+            switch packet[1] {
+            case ProtocolConstants.Sub.profile:
+                if ProtocolConstants.selectableProfiles.contains(Int(packet[payload])) { profile = packet[payload] }
+                return
+            case ProtocolConstants.Sub.dpi:
+                slot.dpi.activeIndex = min(Int(packet[payload]), DPIStages.count - 1)
+                if packet[payload + 1] == 1 {
+                    for stage in 0..<DPIStages.count {
+                        let offset = payload + 2 + stage * 2
+                        slot.dpi.values[stage] = (Int(packet[offset]) | Int(packet[offset + 1]) << 8) * ProtocolConstants.dpiUnit
+                    }
+                }
+            case ProtocolConstants.Sub.reportRate:
+                slot.rate = PollingRate(rawValue: packet[payload]) ?? slot.rate
+            case ProtocolConstants.Sub.button:
+                let button = Int(packet[payload])
+                if (1...slot.functionCodes.count).contains(button) { slot.functionCodes[button - 1] = packet[payload + 1] }
+            case ProtocolConstants.Sub.resetDefaults:
+                slots.removeAll()
+                return
+            default:
+                return
+            }
+            slots[profile] = slot
+        }
+
+        func deviceInformationReply() -> [UInt8] {
+            lock.lock()
+            defer { lock.unlock() }
+            let slot = slots[profile] ?? Slot()
+            return FakeTransport.demoDeviceInformation(dpi: slot.dpi, rate: slot.rate, profile: profile)
+        }
+
+        func buttonMapReply() -> [UInt8] {
+            lock.lock()
+            defer { lock.unlock() }
+            var reply = [UInt8](repeating: 0, count: Packet.size)
+            reply[0] = ProtocolConstants.Family.get
+            reply[1] = ProtocolConstants.Sub.buttonMap
+            let codes = (slots[profile] ?? Slot()).functionCodes
+            for (index, code) in codes.enumerated() { reply[ProtocolConstants.Offset.payload + index] = code }
+            return reply
+        }
     }
 
     /// A `c0 09` reply: `cc` linked, `dd` not linked.

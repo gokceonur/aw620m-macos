@@ -1,7 +1,8 @@
 import Foundation
 
-/// JSON persistence for `MouseSettings` at `~/Library/Application Support/AW620M/settings.json`.
+/// JSON persistence for the `ProfileLibrary` at `~/Library/Application Support/AW620M/settings.json`.
 /// Lighting cannot be read back from the mouse (§8), so the file is the source of truth for it.
+/// Schema 1 held a single `MouseSettings`; `load` migrates it into the library.
 public struct SettingsStore: Sendable {
     public enum StoreError: Error, Equatable, CustomStringConvertible {
         /// The file was written by a newer app version.
@@ -29,24 +30,25 @@ public struct SettingsStore: Sendable {
     }
 
     /// Returns nil when no file exists. Throws for unreadable JSON or a newer schema.
-    public func load() throws -> MouseSettings? {
+    public func load() throws -> ProfileLibrary? {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
         let data = try Data(contentsOf: fileURL)
         let decoder = JSONDecoder()
         let probe = try decoder.decode(SchemaProbe.self, from: data)
-        guard probe.schemaVersion <= MouseSettings.currentSchemaVersion else {
-            throw StoreError.newerSchema(found: probe.schemaVersion, supported: MouseSettings.currentSchemaVersion)
+        guard probe.schemaVersion <= ProfileLibrary.currentSchemaVersion else {
+            throw StoreError.newerSchema(found: probe.schemaVersion, supported: ProfileLibrary.currentSchemaVersion)
         }
-        return try decoder.decode(MouseSettings.self, from: data)
+        if probe.schemaVersion < ProfileLibrary.currentSchemaVersion {
+            return ProfileLibrary(migrating: try decoder.decode(MouseSettings.self, from: data))
+        }
+        return try decoder.decode(ProfileLibrary.self, from: data).normalized()
     }
 
     /// Atomic write with sorted keys so the file diffs cleanly.
-    public func save(_ settings: MouseSettings) throws {
+    public func save(_ library: ProfileLibrary) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        var copy = settings
-        copy.schemaVersion = MouseSettings.currentSchemaVersion
-        let data = try encoder.encode(copy)
+        let data = try encoder.encode(library.normalized())
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: fileURL, options: .atomic)
     }

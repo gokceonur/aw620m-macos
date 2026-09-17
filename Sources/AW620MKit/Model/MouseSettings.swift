@@ -44,6 +44,18 @@ public struct MouseSettings: Sendable, Hashable, Codable {
         public var touchesProfileSettings: Bool { dpi != nil || pollingRate != nil }
     }
 
+    /// The part of `self` that the mouse can report: DPI, polling rate and buttons of `device`
+    /// replace the stored ones. Used the first time a profile meets the mouse.
+    public func adoptingDeviceValues(of device: MouseSettings) -> MouseSettings {
+        var copy = self
+        copy.dpi = device.dpi
+        copy.pollingRate = device.pollingRate
+        for (button, action) in device.buttons {
+            copy.buttons[button] = action
+        }
+        return copy
+    }
+
     public static func diff(from old: MouseSettings, to new: MouseSettings) -> Diff {
         Diff(
             dpi: old.dpi == new.dpi ? nil : new.dpi,

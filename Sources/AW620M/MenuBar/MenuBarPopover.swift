@@ -18,6 +18,8 @@ struct MenuBarPopover: View {
                 busyView
             default:
                 batteryRow
+                Divider()
+                ProfileList(state: state, coordinator: coordinator)
                 if state.isLinked, let settings = state.deviceSettings {
                     Divider()
                     quickControls(settings)
@@ -27,7 +29,7 @@ struct MenuBarPopover: View {
             footer
         }
         .padding(12)
-        .frame(width: 280)
+        .frame(width: 300)
     }
 
     private var header: some View {
@@ -106,21 +108,6 @@ struct MenuBarPopover: View {
                 .labelsHidden()
                 .font(.caption2)
             }
-            HStack {
-                Text("Profile")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Picker("Profile", selection: Binding(
-                    get: { settings.profileIndex },
-                    set: { index in Task { await coordinator.selectProfile(index) } }
-                )) {
-                    ForEach(Array(ProtocolConstants.selectableProfiles), id: \.self) { index in
-                        Text("\(index)").tag(index)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
         }
     }
 
@@ -150,5 +137,85 @@ struct MenuBarPopover: View {
         }
         .buttonStyle(.link)
         .font(.callout)
+    }
+}
+
+/// The five profiles. A click makes the mouse switch to that profile; ⌘1…⌘5 do the same.
+struct ProfileList: View {
+    let state: DeviceState
+    let coordinator: DeviceCoordinator
+
+    private var canSwitch: Bool {
+        state.isLinked && state.deviceSettings != nil && state.switchingToSlot == nil && !state.isApplying
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Profiles")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 2)
+            ForEach(state.library.profiles) { profile in
+                ProfileRow(
+                    profile: profile,
+                    settings: state.displayedSettings(for: profile),
+                    isActive: profile.slot == state.library.activeSlot,
+                    isSwitching: profile.slot == state.switchingToSlot
+                ) {
+                    Task { await coordinator.selectProfile(profile.slot) }
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(profile.slot)")), modifiers: .command)
+                .disabled(!canSwitch)
+            }
+        }
+    }
+}
+
+private struct ProfileRow: View {
+    let profile: MouseProfile
+    let settings: MouseSettings
+    let isActive: Bool
+    let isSwitching: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                ProfileSwatch(lighting: settings.lighting)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(profile.displayName)
+                        .font(.callout.weight(isActive ? .semibold : .regular))
+                        .lineLimit(1)
+                    Text(profile.summary(showing: settings))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                if isSwitching {
+                    ProgressView().controlSize(.small)
+                } else if isActive {
+                    Image(systemName: "checkmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.tint)
+                } else {
+                    Text("⌘\(profile.slot)")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(isActive ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.quaternary.opacity(isHovered && isEnabled ? 1 : 0)))
+            )
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .opacity(isEnabled || isActive ? 1 : 0.55)
+        .accessibilityLabel("\(profile.displayName)\(isActive ? ", active" : "")")
     }
 }

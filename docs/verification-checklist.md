@@ -48,9 +48,22 @@ close any other AW620M tool (a node-hid daemon holds the interface exclusively).
 ## 6. Profiles
 
 - [ ] `40 03 01 00 02`, `info` shows profile 2; change one stage; back to 1; `info` shows the old values.
+      This answers whether the slots hold separate data (`docs/protocol.md` §10). The app works in both cases.
+- [ ] Same for lighting, by eye: on profile 2 set the logo to a new color with `40 11 …`, select 1, select 2.
+      Does the logo come back in the new color without any lighting write?
+- [ ] Same for macro rows: write a key to one slot on profile 1, select 2, read the slot with `c0 <0x20+slot-1> 04 00`.
 - [ ] Only after 1–5 are green: Apply from the app with values identical to the golden readback.
 
 ## 7. App
+
+- [ ] Popover: click each of the five profiles (or ⌘1…⌘5). The mouse lights change to the profile's
+      colors; the check mark moves; the DPI row shows the profile's stages.
+- [ ] Settings: give two profiles different DPI stages, colors and a key on the forward button; Apply
+      each; switch back and forth from the popover; pointer speed, colors and the key follow.
+- [ ] Settings: edit something, click another profile without Apply → the dialog offers
+      "Apply and switch", "Discard changes", "Cancel".
+- [ ] Assign "Next profile" to a button, press it: within 30 s the popover shows the new profile.
+- [ ] Quit and relaunch: names, colors and the active profile are still there.
 
 - [ ] `scripts/run.sh`: menu bar shows the percentage within 2 s; unplug → icon changes within 1 s; plug → recovers without relaunch.
 - [ ] `scripts/reset-tcc.sh` + relaunch: prompt once; deny → explanation view; grant in System Settings → recovers.

@@ -53,7 +53,8 @@ of waiting through retries. A `0xFA` echo becomes `mouseAsleep` for code `0x0D` 
 
 | Change | When it is written | Saved to onboard memory |
 |---|---|---|
-| active DPI stage, profile selection | immediately (write-through) | no (the mouse keeps it) |
+| active DPI stage | immediately (write-through) | no (the mouse keeps it) |
+| profile selection | immediately; differences to the stored profile are written too (see Profiles) | DPI, polling and buttons: yes; lighting: no |
 | lighting edits | immediately, debounced 100 ms, as a preview | on Apply (`40 60 … 00 01`) |
 | DPI stage values, polling rate | on Apply | on Apply (`40 60 … 01`) |
 | button assignments | on Apply | on Apply, once per button |
@@ -65,6 +66,36 @@ the app sends the save on Apply as Windows does. Lighting previews are therefore
 Revert writes the previous look back. On connect the mouse is read (`c0 00`, `c0 02`) and wins for what it can
 report; lighting and keyboard assignments, which it cannot report, come from
 `~/Library/Application Support/AW620M/settings.json`.
+
+## Profiles
+
+The mouse has five onboard profile slots (`40 03`, `docs/protocol.md` §10). The app keeps one
+`MouseProfile` per slot in a `ProfileLibrary`: a name, a full `MouseSettings` (DPI, polling rate,
+lighting, buttons) and two flags. `SettingsStore` writes the library to `settings.json`
+(schema 2; a schema 1 file, which held one `MouseSettings`, becomes the profile of its slot).
+
+- The draft in the settings window always edits the active profile. Selecting a profile, in the
+  popover or in the settings window, also switches the mouse. The settings window asks first when
+  the draft has edits that were not applied; the popover drops them.
+- `MouseDevice.activateProfile` does the switch: select the slot, read `c0 00` and `c0 02`, write
+  and save what differs from the stored profile, then write the three lighting zones without the
+  save packet. It is not known whether the firmware keeps separate data per slot. The sequence gives
+  the same result in both cases; when the firmware does keep them, only the select, the two reads
+  and the three zone writes are sent.
+- `isSynced` is false until a profile met the mouse. The first contact copies DPI, polling rate
+  and buttons from the mouse into the profile, so a new profile starts as what the mouse already
+  does. After that the stored profile wins on every activation.
+- `isLightingOnMouse` is false until the app wrote the profile's lighting once. Until then
+  `deviceSettings.lighting` is empty, the draft differs, and Apply is enabled.
+- Connecting to a mouse that is on the active slot only reads, and the mouse wins for what it can
+  report. When the mouse is on another slot than the library says (a button assigned to "Next
+  profile", or another tool), the app activates that profile. The check runs on connect, after each
+  periodic status report and after DPI button events.
+- Keyboard keys use one macro slot per (profile, button) pair (`ButtonAction.macroSlot`), see
+  `docs/protocol.md` §9. `DeviceSnapshot.merged` trusts a stored key only when the button points at
+  that slot.
+- Unused profiles get one default color each (blue, green, red, purple, orange), so the active
+  profile can be read from the mouse itself.
 
 ## Permissions
 
@@ -78,5 +109,11 @@ one exists so the grant survives rebuilds (TCC keys on bundle ID + certificate).
 
 `swift test` runs Swift Testing suites for packet encoding (golden bytes per command), report
 parsing, the device actor against `FakeTransport` (reply, timeout/retry, FIFO, detach, sleep
-gate, rejected echo, apply order), settings persistence, Codable round-trips and the key code
-table. Hardware checks are manual: `docs/verification-checklist.md`.
+gate, rejected echo, apply order, profile activation against the demo mouse), the profile library
+(slots, macro slot numbering, schema 1 migration), settings persistence, Codable round-trips and
+the key code table. Hardware checks are manual: `docs/verification-checklist.md`.
+
+The app has no UI tests. For a look at the layout without Screen Recording permission, start the
+demo with `AW620M_SNAPSHOT_DIR=<dir>` and send `kill -USR2 <pid>`: `DebugSnapshot` writes
+`settings.png` and `popover.png` there. `FakeTransport.demo()` keeps DPI, polling rate and buttons
+per profile, so switching profiles behaves like a mouse with separate slots.

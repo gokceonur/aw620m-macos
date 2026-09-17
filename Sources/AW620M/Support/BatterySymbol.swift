@@ -1,6 +1,6 @@
 import Foundation
 
-/// SF Symbol names for the menu bar label.
+/// SF Symbol names for the menu bar label and the battery row of the popover.
 enum BatterySymbol {
     static func name(percent: Int?, charging: Bool) -> String {
         guard let percent else { return "battery.0percent" }
@@ -14,7 +14,11 @@ enum BatterySymbol {
         }
     }
 
+    /// Mouse linked: filled mouse glyph, shown next to the battery percentage.
+    static let linked = "computermouse.fill"
+    /// Dongle present, mouse off or asleep: outlined mouse glyph.
     static let dongleOnly = "computermouse"
-    static let noDongle = "computermouse.fill"
+    /// Nothing plugged in.
+    static let noDongle = "cable.connector.slash"
     static let permission = "exclamationmark.triangle"
 }

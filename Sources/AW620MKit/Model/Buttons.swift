@@ -104,7 +104,8 @@ public enum ButtonAction: Sendable, Hashable {
     case cycleProfile
     case fn1
     case fn2
-    /// A key press, stored in the macro slot of the button (slot number = button ID).
+    /// A key press, stored in a macro slot. Each (profile, button) pair owns one slot, see
+    /// `ButtonAction.macroSlot(profile:button:)`.
     case keyboard(KeyboardKey)
 
     public var label: String {
@@ -122,8 +123,9 @@ public enum ButtonAction: Sendable, Hashable {
         }
     }
 
-    /// The packets that assign this action to `button`, excluding profile selection and save.
-    public func commands(for button: ButtonID) -> [Command] {
+    /// The packets that assign this action to `button` of onboard profile `profile`, excluding
+    /// profile selection and save.
+    public func commands(for button: ButtonID, profile: Int = 1) -> [Command] {
         switch self {
         case .factoryDefault:
             return [.setButton(button, function: ButtonFunctionCode.factoryDefault, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
@@ -144,7 +146,7 @@ public enum ButtonAction: Sendable, Hashable {
         case .fn2:
             return [.setButton(button, function: ButtonFunctionCode.fn2, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
         case .keyboard(let key):
-            let slot = button.rawValue
+            let slot = ButtonAction.macroSlot(profile: profile, button: button)
             return [
                 .writeMacroRow(slot: slot, page: 0, actions: ButtonAction.macroActions(for: key)),
                 .setButton(button, function: slot, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0),
@@ -153,11 +155,25 @@ public enum ButtonAction: Sendable, Hashable {
     }
 
     /// The macro slot the assignment writes, for the save packet (0 = none).
-    public var macroSlot: (ButtonID) -> UInt8 {
+    public func macroSlot(for button: ButtonID, profile: Int = 1) -> UInt8 {
         switch self {
-        case .keyboard: { $0.rawValue }
-        default: { _ in 0 }
+        case .keyboard: ButtonAction.macroSlot(profile: profile, button: button)
+        default: 0
         }
+    }
+
+    /// The buttons the AW620M has, in the order used to number macro slots (§9).
+    public static let physicalButtons: [ButtonID] = [.left, .right, .wheel, .side1, .side2, .dpiUp, .dpiDown]
+
+    /// The macro slot (1…35 of 40) that holds the key of `button` in `profile`.
+    ///
+    /// Function codes 1…40 point into one macro table. It is not known whether the firmware keeps
+    /// one table per profile, so every (profile, button) pair gets its own slot: two profiles can
+    /// then put different keys on the same button in both cases. Profile 0 shares profile 1's slots.
+    public static func macroSlot(profile: Int, button: ButtonID) -> UInt8 {
+        let ordinal = physicalButtons.firstIndex(of: button) ?? 0
+        let profileOffset = (ProfileLibrary.slot(forDeviceProfile: profile) - 1) * physicalButtons.count
+        return UInt8(profileOffset + ordinal + 1)
     }
 
     /// Windows builds "press key, release key, 250 ms" for a keystroke remap (`MacroDevice`).

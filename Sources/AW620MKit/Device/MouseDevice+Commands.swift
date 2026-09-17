@@ -41,22 +41,34 @@ public extension MouseDevice {
     /// Reads everything the device can report: DPI, polling rate, buttons. Lighting cannot be read
     /// back (§8), so `lighting` stays empty.
     func readSettings(information: DeviceInformation? = nil) async throws -> MouseSettings {
+        try await readSnapshot(information: information).settings
+    }
+
+    /// `readSettings` plus the function codes that only the stored settings can explain.
+    func readSnapshot(information: DeviceInformation? = nil) async throws -> DeviceSnapshot {
         let info: DeviceInformation
         if let information { info = information } else { info = try await readDeviceInformation() }
+        // While the mouse sleeps the dongle answers `c0 00` itself, with every DPI stage at 0.
+        guard info.isMousePresent else { throw DeviceError.mouseAsleep }
         let map = try await readButtonMap()
         var buttons: [ButtonID: ButtonAction] = [:]
-        for button in ButtonID.allCases {
-            if let action = ButtonAction.from(functionCode: map.functionCode(for: button)) {
+        var opaque: [ButtonID: UInt8] = [:]
+        for button in ButtonAction.physicalButtons {
+            let code = map.functionCode(for: button)
+            if let action = ButtonAction.from(functionCode: code) {
                 buttons[button] = action
+            } else {
+                opaque[button] = code
             }
         }
-        return MouseSettings(
+        let settings = MouseSettings(
             profileIndex: info.currentProfile,
             dpi: info.dpi,
             pollingRate: info.pollingRate ?? .hz1000,
             lighting: [:],
             buttons: buttons
         )
+        return DeviceSnapshot(information: info, settings: settings, opaqueFunctionCodes: opaque)
     }
 
     // MARK: Write-through actions (no save)
@@ -79,10 +91,11 @@ public extension MouseDevice {
 
     /// Writes only what changed, then saves each touched area once (§10 "Apply").
     /// Windows selects profile 1 before every batch; we select `profileIndex`, the active one.
-    func apply(_ diff: MouseSettings.Diff, profileIndex: Int) async throws {
+    /// Keyboard keys go to the macro slot that belongs to `profileIndex` and the button.
+    func apply(_ diff: MouseSettings.Diff, profileIndex: Int, selectingProfile: Bool = true) async throws {
         guard !diff.isEmpty else { return }
         // Profile 0 (a mouse that never met AWCC) cannot be selected; writes go to it directly.
-        if ProtocolConstants.selectableProfiles.contains(profileIndex) {
+        if selectingProfile, ProtocolConstants.selectableProfiles.contains(profileIndex) {
             try await selectProfile(profileIndex)
         }
         if let dpi = diff.dpi {
@@ -101,10 +114,45 @@ public extension MouseDevice {
             try await run(.saveLighting)
         }
         for (button, action) in diff.buttons.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
-            for command in action.commands(for: button) {
+            for command in action.commands(for: button, profile: profileIndex) {
                 try await run(command)
             }
-            try await run(.saveButton(slot: action.macroSlot(button)))
+            try await run(.saveButton(slot: action.macroSlot(for: button, profile: profileIndex)))
+        }
+    }
+
+    // MARK: Profiles
+
+    /// Selects onboard profile `profile.slot` and makes the mouse match it (§10).
+    ///
+    /// It is not verified that the firmware keeps separate DPI, button and lighting data per slot,
+    /// so the result must not depend on it:
+    /// 1. select the slot and read what the mouse reports for it;
+    /// 2. a profile that never met the mouse (`isSynced == false`) takes DPI, polling rate and
+    ///    buttons from the mouse; a synced profile wins, and the difference is written and saved;
+    /// 3. the three lighting zones are always written, because lighting cannot be read back. They
+    ///    are not saved with `40 60`: zone writes persist without it, and a switch should be cheap.
+    func activateProfile(_ profile: MouseProfile) async throws -> ProfileActivation {
+        try await selectProfile(profile.slot)
+        let snapshot = try await readSnapshot()
+        let target = profile.isSynced
+            ? profile.settings
+            : profile.settings.adoptingDeviceValues(of: snapshot.merged(with: profile.settings, lightingIsOnMouse: false))
+        let current = snapshot.merged(with: profile.settings, lightingIsOnMouse: false)
+        var diff = MouseSettings.diff(from: current, to: target)
+        diff.lighting = [:]
+        try await apply(diff, profileIndex: profile.slot, selectingProfile: false)
+        try await writeLighting(target.lighting)
+        let information = diff.touchesProfileSettings ? try await readDeviceInformation() : snapshot.information
+        var settings = target
+        settings.profileIndex = profile.slot
+        return ProfileActivation(information: information, settings: settings, written: diff)
+    }
+
+    /// Writes lighting zones in LED order without the save packet.
+    func writeLighting(_ lighting: [LightingZone: LightingSetting]) async throws {
+        for (zone, setting) in lighting.sorted(by: { $0.key.ledIndex < $1.key.ledIndex }) {
+            try await run(.setLighting(zone, setting))
         }
     }
 

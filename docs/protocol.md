@@ -259,8 +259,13 @@ Function codes (`MouseButtonFunction`):
 
 ### Keyboard keys — macro slot (`MouseDevice.WriteMacroData`, `SetMacroKey`)
 
-AWCC has no direct "send key" function; a keystroke is stored as a macro in the slot whose
-number equals the button ID, then the button is assigned function code = slot.
+AWCC has no direct "send key" function; a keystroke is stored as a macro in one of the 40 slots,
+then the button is assigned function code = slot. AWCC uses the slot whose number equals the
+button ID. This app gives every (profile, button) pair its own slot:
+`slot = (profile - 1) × 7 + position`, with positions 1…7 for buttons 1, 2, 3, 4, 5, 9, 10
+(profile 0 counts as profile 1). Reason: it is `unknown` whether the firmware keeps one macro table
+per profile or one for all profiles; separate slots let two profiles put different keys on the same
+button in both cases. For profile 1 and buttons 1…5 the slot still equals the button ID.
 
 Row packet: `40 <0x1f + slot> <len> <page> <10 × 6-byte actions>`; first page always declares
 `len = 60`. Actions:
@@ -311,6 +316,16 @@ all zero on release. DPI up/down markers in `[12]`/`[13]` (§6).
   all survived a mouse power cycle without it (`06-after-powercycle-*.jsonl`). The app still sends
   it on Apply, as Windows does.
 - Profile count / names / read: `ProfileDevice` returns failure for everything — `unknown`.
+- `unknown`: whether slots 1…5 hold separate DPI, polling, button and lighting data. Only the
+  pair 0/1 was compared, and it was identical. The app does not depend on the answer: when it
+  switches to a profile it selects the slot, reads `c0 00` and `c0 02`, writes what differs from
+  the profile it stored, and always writes the three lighting zones (which cannot be read back).
+  Test to run: select 2, change one DPI stage, select 1, read `c0 00`
+  (`docs/verification-checklist.md` §6).
+- While the mouse sleeps the dongle answers `c0 00` itself: firmware `0.3.0.0`, the product ID,
+  profile 0 and every DPI stage 0. `c0 02` and the write `40 03` are rejected with `fa 0d`
+  (`08-asleep-info-and-write.jsonl`). A block whose DPI stages are all 0 must not be read as
+  mouse settings.
 
 ## 11. Power and sensor settings
 
@@ -356,8 +371,9 @@ The tools refuse these unless `--i-know` is given; the app never sends the first
 1. Battery push layout — answered: both `[5]` and `[10]`. Charging/critical/endurance bytes still
    need a capture with the cable plugged in.
 2. Button IDs — answered: 1…5, 9, 10.
-3. Reads are rejected with `fa 0d` while the mouse sleeps (answered). Still open: are `0x40` writes
-   rejected the same way?
+3. Reads are rejected with `fa 0d` while the mouse sleeps, except `c0 00`, which the dongle answers
+   with an empty block (§10). Writes: `40 03` is rejected with `fa 0d`
+   (`08-asleep-info-and-write.jsonl`); other `0x40` writes were not tried.
 4. Answered: writes persist across a mouse power cycle without `40 60`. Open: what `40 60` adds
    (perhaps the copy that a factory reset or profile switch restores).
 5. Error codes in `[6]` after `0xFA`.

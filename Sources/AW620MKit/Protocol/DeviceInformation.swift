@@ -17,6 +17,15 @@ public struct DeviceInformation: Sendable, Hashable {
     public let isMotionDetection: Bool
     public let raw: [UInt8]
 
+    /// False for the block the dongle answers while the mouse sleeps: it carries the dongle's own
+    /// firmware and product ID, but every DPI stage is 0, which a real mouse never reports
+    /// (`docs/captures/08-asleep-info-and-write.jsonl`).
+    public var isMousePresent: Bool {
+        let start = ProtocolConstants.DeviceInfoOffset.dpiLevels
+        let end = start + ProtocolConstants.dpiStageCount * 2
+        return raw.count >= end && raw[start..<end].contains { $0 != 0 }
+    }
+
     /// Parses a `c0 00` reply. Returns nil for other reports or failed replies.
     public static func parse(_ bytes: [UInt8]) -> DeviceInformation? {
         typealias O = ProtocolConstants.DeviceInfoOffset

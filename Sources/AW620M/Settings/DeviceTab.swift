@@ -15,7 +15,7 @@ struct DeviceTab: View {
                 LabeledContent("Firmware", value: state.deviceInformation?.firmwareVersion ?? "—")
                 LabeledContent("Mouse RF firmware", value: state.deviceInformation?.rfMouseFirmwareVersion ?? "—")
                 LabeledContent("Dongle RF firmware", value: state.deviceInformation?.rfDongleFirmwareVersion ?? "—")
-                LabeledContent("Active profile", value: state.deviceInformation.map { "\($0.currentProfile)" } ?? "—")
+                LabeledContent("Active profile", value: state.deviceInformation.map { "\(state.activeProfile.displayName) (onboard slot \($0.currentProfile))" } ?? "—")
             }
             Section("Connection") {
                 LabeledContent("State", value: state.connectionDescription)
@@ -60,7 +60,7 @@ struct DeviceTab: View {
                     ) {
                         Button("Reset", role: .destructive) { Task { await coordinator.factoryReset() } }
                     } message: {
-                        Text("All onboard profiles, DPI stages, lighting and button assignments on the mouse are erased. Your settings file is kept.")
+                        Text("All onboard profiles, DPI stages, lighting and button assignments on the mouse are erased. The five profiles in this app go back to their defaults; their names are kept.")
                     }
             }
         }

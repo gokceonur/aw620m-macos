@@ -23,7 +23,7 @@ final class SettingsWindowController {
             window.title = "AW620M Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
-            window.setContentSize(NSSize(width: 580, height: 620))
+            window.setContentSize(NSSize(width: 580, height: 720))
             window.center()
             self.window = window
         }

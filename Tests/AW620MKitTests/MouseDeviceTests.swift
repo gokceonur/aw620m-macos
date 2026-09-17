@@ -263,4 +263,93 @@ import Testing
         #expect(subs == [0x04, 0x60])
         await device.stop()
     }
+
+    // MARK: Profile activation
+
+    /// `FakeTransport.demo()` keeps DPI, polling rate and buttons per onboard profile.
+    private static func demoDevice() async throws -> (FakeTransport, MouseDevice) {
+        let transport = FakeTransport.demo()
+        // The demo rules answer after 20…30 ms, longer than the reply timeout of `.test`.
+        let policy = RetryPolicy(maxAttempts: 1, backoff: [.milliseconds(1)], replyTimeout: .seconds(2), statusRefreshInterval: nil, requestStatusOnAttach: false)
+        let device = MouseDevice(transport: transport, policy: policy)
+        try await device.start()
+        try await device.waitForAttach(timeout: .seconds(1))
+        _ = try await device.requestStatus()
+        await transport.clearWrites()
+        return (transport, device)
+    }
+
+    @Test func firstActivationAdoptsDeviceValuesAndWritesOnlyLighting() async throws {
+        let (transport, device) = try await Self.demoDevice()
+        var profile = MouseProfile.factoryDefault(slot: 2)
+        profile.settings.dpi = DPIStages(values: [400, 500, 600, 700, 800], activeIndex: 3)
+        let activation = try await device.activateProfile(profile)
+        // The demo mouse reports factory DPI for slot 2; a profile that never met the mouse takes it.
+        #expect(activation.settings.dpi == .factoryDefault)
+        #expect(activation.settings.lighting == profile.settings.lighting)
+        #expect(activation.settings.profileIndex == 2)
+        #expect(activation.written.isEmpty)
+        #expect(activation.information.currentProfile == 2)
+        let subs = await transport.writes.map { [$0[0], $0[1]] }
+        #expect(subs == [[0x40, 0x03], [0xC0, 0x00], [0xC0, 0x02], [0x40, 0x11], [0x40, 0x12], [0x40, 0x13]])
+        #expect(await transport.writes[0][4] == 2)
+        await device.stop()
+    }
+
+    @Test func syncedProfileWinsOverTheMouse() async throws {
+        let (transport, device) = try await Self.demoDevice()
+        var profile = MouseProfile.factoryDefault(slot: 3)
+        profile.isSynced = true
+        profile.settings.dpi = DPIStages(values: [400, 500, 600, 700, 800], activeIndex: 3)
+        profile.settings.buttons[.side2] = .keyboard(KeyboardKey(usage: 0x68))
+        let activation = try await device.activateProfile(profile)
+        #expect(activation.settings == profile.settings)
+        #expect(activation.written.dpi == profile.settings.dpi)
+        #expect(activation.information.dpi == profile.settings.dpi)
+        let subs = await transport.writes.map { [$0[0], $0[1]] }
+        // select, two reads, DPI + save, macro row of slot 19 + button + save, three zones, info read.
+        let macroSub = ProtocolConstants.Sub.macroSlotBase + ButtonAction.macroSlot(profile: 3, button: .side2) - 1
+        #expect(subs == [
+            [0x40, 0x03], [0xC0, 0x00], [0xC0, 0x02],
+            [0x40, 0x06], [0x40, 0x60],
+            [0x40, macroSub], [0x40, 0x1A], [0x40, 0x60],
+            [0x40, 0x11], [0x40, 0x12], [0x40, 0x13],
+            [0xC0, 0x00],
+        ])
+        // A second activation finds the mouse in sync: only the select, the reads and the lighting.
+        await transport.clearWrites()
+        let again = try await device.activateProfile(profile)
+        #expect(again.written.isEmpty)
+        #expect(await transport.writes.count == 6)
+        await device.stop()
+    }
+
+    @Test func demoMouseKeepsProfilesApart() async throws {
+        let (_, device) = try await Self.demoDevice()
+        var gaming = MouseProfile.factoryDefault(slot: 2)
+        gaming.isSynced = true
+        gaming.settings.dpi = DPIStages(values: [3200, 3200, 3200, 3200, 3200], activeIndex: 0)
+        _ = try await device.activateProfile(gaming)
+        var work = MouseProfile.factoryDefault(slot: 1)
+        work.isSynced = true
+        let back = try await device.activateProfile(work)
+        #expect(back.written.isEmpty)
+        #expect(back.information.currentProfile == 1)
+        #expect(back.information.dpi == .factoryDefault)
+        await device.stop()
+    }
+
+    @Test func activationFailsWhileTheMouseSleeps() async throws {
+        // The dongle answers `c0 00` itself while the mouse sleeps: every DPI stage is 0.
+        let asleepInfo = Packet(prefix: [0xC0, 0x00, 0x20, 0x00, 0x00, 0x03, 0x00, 0x00, 0x2D, 0x30]).bytes
+        let info = FakeTransport.Rule("asleep info", matches: { $0[0] == 0xC0 && $0[1] == 0x00 }, replies: { _ in [asleepInfo] })
+        let transport = FakeTransport(rules: [info, Self.ackRule()])
+        let device = MouseDevice(transport: transport, policy: .test)
+        try await device.start()
+        try await device.waitForAttach(timeout: .seconds(1))
+        await #expect(throws: DeviceError.mouseAsleep) {
+            try await device.readSnapshot()
+        }
+        await device.stop()
+    }
 }

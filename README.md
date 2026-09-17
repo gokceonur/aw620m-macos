@@ -4,8 +4,10 @@ A native macOS menu bar app for the **Dell Alienware AW620M** wireless gaming mo
 Alienware Command Center only runs on Windows; this app talks to the mouse (through its 2.4 GHz
 dongle or the USB cable) directly over HID, with no third-party dependencies.
 
-Features planned for v1: battery in the menu bar, DPI stages and polling rate, the three RGB
-lighting zones, button assignments, and onboard profiles.
+Features: the mouse's battery percentage in the menu bar, DPI stages and polling rate, the three
+RGB lighting zones, button assignments, and five profiles. Each profile has its own name, DPI,
+polling rate, colors and buttons, and lives in one of the mouse's five onboard slots. Switch
+between them from the menu bar popover (or ⌘1…⌘5 while it is open).
 
 ## Requirements
 
@@ -20,6 +22,7 @@ lighting zones, button assignments, and onboard profiles.
 swift build                      # library, app and probe tool
 swift test                       # unit tests (no hardware needed)
 swift run AW620M --demo          # the app with a fake mouse, no permission prompt
+                                 # (`--show-settings` opens the window, `--select-profile 3` switches)
 scripts/run.sh                   # bundle + sign + launch the real app
 swift run hidprobe list          # which HID interfaces macOS sees
 ```

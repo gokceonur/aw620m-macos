@@ -1,0 +1,7 @@
+# Sent while the mouse was asleep (dongle only). `c0 00` answers with the dongle's own block
+# (all DPI stages 0); `c0 02` and the `40 03` write are rejected with `fa 0d`.
+c0 00 04 00 18 25 51 32
+c0 02 00 00 00
+40 03 01 00 02
+c0 00 04 00 18 25 51 32
+c0 02 00 00 00

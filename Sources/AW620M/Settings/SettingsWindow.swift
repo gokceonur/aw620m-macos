@@ -5,6 +5,15 @@ struct SettingsWindow: View {
     let coordinator: DeviceCoordinator
 
     var body: some View {
+        VStack(spacing: 12) {
+            ProfileBar(state: state, coordinator: coordinator)
+            tabs
+        }
+        .padding()
+        .frame(width: 580, height: 720)
+    }
+
+    private var tabs: some View {
         TabView {
             DPITab(state: state, coordinator: coordinator)
                 .tabItem { Label("DPI", systemImage: "speedometer") }
@@ -15,8 +24,6 @@ struct SettingsWindow: View {
             DeviceTab(state: state, coordinator: coordinator)
                 .tabItem { Label("Device", systemImage: "computermouse") }
         }
-        .padding()
-        .frame(width: 580, height: 620)
     }
 }
 
@@ -24,14 +31,22 @@ struct SettingsWindow: View {
 struct ApplyBar: View {
     let state: DeviceState
     let coordinator: DeviceCoordinator
-    var note: String = "Changes are written to the mouse and saved to its onboard memory when you click Apply."
+    var note: String = "Changes are written to the active profile of the mouse and saved to its onboard memory when you click Apply."
 
     var body: some View {
         HStack {
-            Text(note)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let error = state.lastError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
             Spacer()
             if state.isApplying {
                 ProgressView().controlSize(.small)
