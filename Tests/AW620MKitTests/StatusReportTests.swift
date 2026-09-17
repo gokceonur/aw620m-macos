@@ -73,4 +73,12 @@ import Testing
         bytes[4 + 4] = 0xB0
         #expect(ButtonEvent.parse(bytes)?.kind == .pressed(.side2))
     }
+
+    @Test func buttonEventReleasedAndUnknownContent() {
+        var bytes = report("c0 07 0a 00")
+        #expect(ButtonEvent.parse(bytes)?.kind == .released)
+        // Not a marker the app knows: reported as `other`, so the app re-reads `c0 00`.
+        bytes[4 + 8] = 0x41
+        #expect(ButtonEvent.parse(bytes)?.kind == .other)
+    }
 }

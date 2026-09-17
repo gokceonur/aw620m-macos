@@ -29,6 +29,7 @@ import Testing
         ("setButton(side2, dpiUp)", .setButton(.side2, function: 66, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0), 0x302D),
         ("setButton(side1, mouse back)", .setButton(.side1, function: 64, repeatMode: 0, redefinedType: 0, key1: 4, key2: 0), 0x302D),
         ("writeMacroRow(slot 5 page 0, F13)", .writeMacroRow(slot: 5, page: 0, actions: ButtonAction.macroActions(for: KeyboardKey(usage: 0x68))), 0x302D),
+        ("writeMacroRow(slot 4 page 0, volume up)", .writeMacroRow(slot: 4, page: 0, actions: ButtonAction.macroActions(for: MediaKey.volumeUp)), 0x302D),
         ("saveSettings", .saveSettings, 0x302D),
         ("saveLighting", .saveLighting, 0x302D),
         ("saveButton(slot 5)", .saveButton(slot: 5), 0x302D),

@@ -105,4 +105,84 @@ import Testing
         #expect(DeviceInformation.parse(asleep)?.isMousePresent == false)
         #expect(DeviceInformation.parse(FakeTransport.demoDeviceInformation())?.isMousePresent == true)
     }
+
+    // MARK: Media keys and actions the app carries out
+
+    @Test func mediaKeyUsesTheMacroSlotOfItsProfileAndButton() {
+        let commands = ButtonAction.media(.playPause).commands(for: .side2, profile: 2)
+        let slot = ButtonAction.macroSlot(profile: 2, button: .side2)
+        #expect(commands.count == 2)
+        if case .writeMacroRow(let rowSlot, 0, let actions) = commands[0] {
+            #expect(rowSlot == slot)
+            // Header, press of consumer usage 0x00CD, release with the 250 ms tail.
+            #expect(actions.map(\.bytes) == [
+                [2, 0, 12, 0, 0, 0],
+                [2, 0xCD, 0x00, 0, 0, 0],
+                [2, 0, 0, 0, 0xFA, 0],
+            ])
+        } else {
+            Issue.record("first command should write the macro row")
+        }
+        #expect(commands[1] == .setButton(.side2, function: slot, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0))
+        #expect(ButtonAction.media(.playPause).macroSlot(for: .side2, profile: 2) == slot)
+    }
+
+    @Test func mediaUsagesFitTheConsumerReportOfTheMouse() {
+        // The consumer collection of the mouse declares usages 0…0x2FF.
+        for key in MediaKey.allCases {
+            #expect((1...0x2FF).contains(Int(key.usage)))
+        }
+        #expect(Set(MediaKey.allCases.map(\.usage)).count == MediaKey.allCases.count)
+    }
+
+    @Test func previousProfileIsWrittenAsDisabledAndHandledByTheApp() {
+        #expect(ButtonAction.previousProfile.isHandledByApp)
+        #expect(!ButtonAction.cycleProfile.isHandledByApp)
+        #expect(ButtonAction.previousProfile.commands(for: .dpiDown, profile: 3) == [
+            .setButton(.dpiDown, function: ButtonFunctionCode.disabled, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0),
+        ])
+        #expect(ButtonAction.previousProfile.macroSlot(for: .dpiDown, profile: 3) == 0)
+    }
+
+    @Test func mergeTrustsStoredActionsTheMouseCannotReport() throws {
+        let info = try #require(DeviceInformation.parse(FakeTransport.demoDeviceInformation()))
+        var onMouse = MouseSettings(profileIndex: 2)
+        onMouse.buttons = [.dpiDown: .disabled, .wheel: .disabled]
+        let slot = ButtonAction.macroSlot(profile: 2, button: .side1)
+        let snapshot = DeviceSnapshot(information: info, settings: onMouse, opaqueFunctionCodes: [.side1: slot, .side2: 40])
+        var stored = MouseSettings(profileIndex: 2)
+        stored.buttons = [
+            .dpiDown: .previousProfile,      // the mouse says "disabled": trusted
+            .wheel: .disabled,               // really disabled
+            .side1: .media(.volumeUp),       // points at the app's slot: trusted
+            .side2: .media(.volumeDown),     // points at a foreign slot: left out, written again
+        ]
+        let merged = snapshot.merged(with: stored, lightingIsOnMouse: false)
+        #expect(merged.buttons[.dpiDown] == .previousProfile)
+        #expect(merged.buttons[.wheel] == .disabled)
+        #expect(merged.buttons[.side1] == .media(.volumeUp))
+        #expect(merged.buttons[.side2] == nil)
+        // Without a stored action the button stays what the mouse reports.
+        #expect(snapshot.merged(with: nil, lightingIsOnMouse: false).buttons[.dpiDown] == .disabled)
+    }
+
+    @Test func steppingThroughSlotsWrapsAround() {
+        #expect(ProfileLibrary.slot(stepping: 1, by: -1) == 5)
+        #expect(ProfileLibrary.slot(stepping: 5, by: 1) == 1)
+        #expect(ProfileLibrary.slot(stepping: 3, by: -1) == 2)
+        #expect(ProfileLibrary.slot(stepping: 2, by: -7) == 5)
+        // Device profile 0 counts as slot 1.
+        #expect(ProfileLibrary.slot(stepping: 0, by: -1) == 5)
+    }
+
+    @Test func firstContactCanKeepCopiedButtons() {
+        var stored = MouseSettings(profileIndex: 4)
+        stored.buttons = [.dpiDown: .previousProfile]
+        var device = MouseSettings(profileIndex: 4)
+        device.buttons = [.dpiDown: .dpiDown, .dpiUp: .dpiUp]
+        let kept = stored.adoptingDeviceValues(of: device, keepingStoredButtons: true)
+        #expect(kept.buttons == [.dpiDown: .previousProfile, .dpiUp: .dpiUp])
+        let replaced = stored.adoptingDeviceValues(of: device)
+        #expect(replaced.buttons == [.dpiDown: .dpiDown, .dpiUp: .dpiUp])
+    }
 }

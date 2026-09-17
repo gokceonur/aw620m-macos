@@ -322,6 +322,12 @@ enum ProbeCommands {
                         let usages = bytes[3...].filter { $0 != 0 }.map { HIDKeyboardUsage.name(for: $0) }
                         note = String(format: "keyboard modifiers=0x%02x keys=%@", bytes[1], usages.isEmpty ? "(none)" : usages.joined(separator: "+"))
                     }
+                    if bytes.first == 2, bytes.count >= 3 {
+                        // Consumer control collection: one 16-bit usage, little-endian. 0 = released.
+                        let usage = UInt16(bytes[1]) | UInt16(bytes[2]) << 8
+                        let name = MediaKey.allCases.first { $0.usage == usage }?.label ?? (usage == 0 ? "(none)" : "?")
+                        note = String(format: "consumer usage=0x%04x %@", usage, name)
+                    }
                     recorder.log(direction: "in", bytes: bytes, note: note)
                 case .openFailed(_, let error):
                     print("open failed: \(error)")

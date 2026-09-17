@@ -3,6 +3,18 @@ import SwiftUI
 struct SettingsWindow: View {
     let state: DeviceState
     let coordinator: DeviceCoordinator
+    @State private var tab = Tab.launchSelection
+
+    enum Tab: String {
+        case dpi, lighting, buttons, device
+
+        /// `--tab buttons` opens the window on that tab; used by scripts that take a snapshot.
+        static var launchSelection: Tab {
+            let arguments = CommandLine.arguments
+            guard let index = arguments.firstIndex(of: "--tab"), arguments.count > index + 1 else { return .dpi }
+            return Tab(rawValue: arguments[index + 1]) ?? .dpi
+        }
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -14,15 +26,19 @@ struct SettingsWindow: View {
     }
 
     private var tabs: some View {
-        TabView {
+        TabView(selection: $tab) {
             DPITab(state: state, coordinator: coordinator)
                 .tabItem { Label("DPI", systemImage: "speedometer") }
+                .tag(Tab.dpi)
             LightingTab(state: state, coordinator: coordinator)
                 .tabItem { Label("Lighting", systemImage: "lightbulb") }
+                .tag(Tab.lighting)
             ButtonsTab(state: state, coordinator: coordinator)
                 .tabItem { Label("Buttons", systemImage: "cursorarrow.click.2") }
+                .tag(Tab.buttons)
             DeviceTab(state: state, coordinator: coordinator)
                 .tabItem { Label("Device", systemImage: "computermouse") }
+                .tag(Tab.device)
         }
     }
 }

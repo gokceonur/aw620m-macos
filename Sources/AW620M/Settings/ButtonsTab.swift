@@ -5,6 +5,7 @@ struct ButtonsTab: View {
     @Bindable var state: DeviceState
     let coordinator: DeviceCoordinator
     @State private var testText = ""
+    @State private var isConfirmingCopy = false
 
     enum Category: String, CaseIterable, Identifiable {
         case factoryDefault = "Default"
@@ -15,6 +16,7 @@ struct ButtonsTab: View {
         case profile = "Profile"
         case fn = "Fn"
         case keyboard = "Keyboard key"
+        case media = "Media key"
 
         var id: String { rawValue }
 
@@ -25,9 +27,10 @@ struct ButtonsTab: View {
             case .mouse: .mouse
             case .dpiUp, .dpiDown: .dpi
             case .sniper: .sniper
-            case .cycleProfile: .profile
+            case .cycleProfile, .previousProfile: .profile
             case .fn1, .fn2: .fn
             case .keyboard: .keyboard
+            case .media: .media
             }
         }
 
@@ -41,29 +44,68 @@ struct ButtonsTab: View {
             case .profile: .cycleProfile
             case .fn: .fn1
             case .keyboard: .keyboard(KeyboardKey(usage: 0x68))
+            case .media: .media(.playPause)
             }
         }
     }
 
     var body: some View {
+        // The Apply row stays below the scrolling form, so it is visible without scrolling.
+        VStack(spacing: 0) {
+            form
+            Divider()
+            ApplyBar(state: state, coordinator: coordinator)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+        }
+        .confirmationDialog(
+            "Copy the button assignments of \(state.activeProfile.displayName) to the other four profiles?",
+            isPresented: $isConfirmingCopy
+        ) {
+            Button("Copy to all profiles") { coordinator.copyButtonsToAllProfiles() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Their own button assignments are replaced. Colors and DPI stay as they are. The mouse receives the buttons of a profile when you switch to it.")
+        }
+    }
+
+    private var form: some View {
         Form {
             Section("Assignments") {
                 ForEach(ButtonID.assignable, id: \.self) { button in
                     row(button)
                 }
-                Text("The left button cannot be reassigned. Keyboard keys are stored in the mouse as a macro; other functions map directly.")
+                Text("The left button cannot be reassigned. Keyboard keys and media keys are stored in the mouse as a macro; other functions map directly.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if usesPreviousProfile {
+                    Text("“Previous profile” is carried out by this app: the mouse reports the press and the app switches the profile. It works only while the app runs. “Next profile” is a function of the mouse itself.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Section("All profiles") {
+                HStack {
+                    Text("Each profile has its own button assignments. A button that switches the profile should do the same in every profile; otherwise a press can lead to a profile that has no button to switch back.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Copy to all profiles…") { isConfirmingCopy = true }
+                        .disabled(state.hasUnappliedEdits)
+                        .help(state.hasUnappliedEdits ? "Apply or revert your changes first" : "Give the other four profiles these button assignments")
+                }
             }
             Section("Test area") {
                 TextField("Click here, then press a remapped button", text: $testText)
                     .textFieldStyle(.roundedBorder)
             }
-            Section {
-                ApplyBar(state: state, coordinator: coordinator)
-            }
         }
         .formStyle(.grouped)
+    }
+
+    private var usesPreviousProfile: Bool {
+        state.draft.buttons.values.contains(.previousProfile)
     }
 
     private func action(for button: ButtonID) -> ButtonAction {
@@ -118,6 +160,25 @@ struct ButtonsTab: View {
             )) {
                 Text("DPI up").tag(0)
                 Text("DPI down").tag(1)
+            }
+            .labelsHidden()
+            .frame(width: 140)
+        case .cycleProfile, .previousProfile:
+            Picker("", selection: Binding(
+                get: { current == .cycleProfile ? 0 : 1 },
+                set: { setAction($0 == 0 ? .cycleProfile : .previousProfile, for: button) }
+            )) {
+                Text("Next profile").tag(0)
+                Text("Previous profile").tag(1)
+            }
+            .labelsHidden()
+            .frame(width: 140)
+        case .media(let key):
+            Picker("", selection: Binding(
+                get: { key },
+                set: { setAction(.media($0), for: button) }
+            )) {
+                ForEach(MediaKey.allCases, id: \.self) { Text($0.label).tag($0) }
             }
             .labelsHidden()
             .frame(width: 140)

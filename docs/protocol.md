@@ -244,10 +244,10 @@ Function codes (`MouseButtonFunction`):
 
 | Code | Meaning | Extra bytes |
 |---|---|---|
-| 0 | disabled | — |
+| 0 | disabled; the mouse reports each press instead (see "Actions the host carries out") | — |
 | 1…40 | run macro slot n | — |
 | 64 | mouse function | `key1`: 1 left, 2 right, 3 middle, 4 back, 5 forward (`MacroDevice.setKeyActionsEntryProcessorCallBack`) |
-| 65 | next profile | — |
+| 65 | change profile (the app shows it as "Next profile"; AWCC never assigns it) | — |
 | 66 | DPI up | — |
 | 67 | DPI down | — |
 | 68 | sniper (hold) | — |
@@ -285,16 +285,47 @@ produced `01 00 00 68 …` (F13) for 10 ms, then the release report, on the mous
 interface — without any save packet. Button 5 is the forward (front) side button; the rear one
 kept its default. `40 1a 07 00 05 ff …` restored it (`07-button-restore-and-save.jsonl`).
 
+### Media keys — consumer action in a macro slot (`MouseDevice.KeyActionData`)
+
+Status: `decompiled`, not yet tried on the mouse. The action struct declares a third type next to
+mouse and keyboard: type 2, "consumer", with `[1]` = usage low byte and `[2]` = usage high byte
+(`_consumerkeyLowByte`, `_consumerkeyHighByte`). AWCC never builds such an action, so there is no
+Windows example to copy. Two facts make it likely that the firmware carries it out:
+
+- The mouse's keyboard interface has a consumer control collection: report ID 2, one 16-bit usage,
+  range 0…0x2FF (from the HID report descriptor). Nothing else in the mouse could use it.
+- The two struct bytes are exactly that 16-bit usage.
+
+The app writes a media key in the same shape as a keystroke: `header, press (type 2 + usage),
+release (type 2, usage 0, delay 250)`, into the macro slot of the (profile, button) pair.
+Example, volume up (usage 0x00E9) on side button 1 of profile 1 (slot 4):
+`40 23 3c 00 02 00 0c 00 00 00 02 e9 00 00 00 00 02 00 00 00 fa 00`, then
+`40 1a 07 00 04 04 00 00 00 00 00` and the button save with slot 4.
+Usages: play/pause 0xCD, next track 0xB5, previous track 0xB6, volume up 0xE9, volume down 0xEA,
+mute 0xE2. Test: `docs/verification-checklist.md` §5.
+
+### Actions the host carries out — function 0 plus `c0 07` (`SettingsDevice.getKeyActionCallbackHid`)
+
+Status: `decompiled`, not yet seen on the mouse. AWCC runs its "shortcut" and "text block" actions on
+the PC: it assigns function 0 (disabled) to the button, the mouse then pushes `c0 07` with `0xB0` at
+the button's position while the button is held, and AWCC reacts to the push. The app uses the same
+mechanism for "Previous profile", because the firmware only has one change-profile function (65).
+Such an action works only while the app runs and the dongle is open.
+
 ### Read — `c0 02 00 00 00` (`MouseDevice.GetKeyMapIndexTable`)
 
 Reply `[4…33]`: function code per button ID (index 0 = button 1). Windows reads it with a 5 ms
-pre-delay. Macro slot contents can be read with `c0 <0x20+slot> 04 00` (`GetMacroSlotData`), not
-needed by this app.
+pre-delay. Macro slot contents can be read with `c0 <0x1f + slot> 04 00 00`, the same subcommand
+byte as the row write (`GetMacroSlotData` adds 32 to a slot index that starts at 0), not needed by
+this app and not tried yet.
 
 ### Button notifications — `c0 07` push
 
 `[4…13]` holds `0xB0` at position `button-1` while a button with function 0 (disabled) is held;
-all zero on release. DPI up/down markers in `[12]`/`[13]` (§6).
+all zero on release. DPI up/down markers in `[12]`/`[13]` (§6). It is `unknown` whether a press of
+a button with function 65 (change profile) pushes anything. The app re-reads `c0 00` after every
+push with content it does not know, so it follows such a profile change at once if there is a push,
+and with the next periodic status report (about 30 s) if there is none.
 
 ## 10. Onboard profiles and saving
 
@@ -316,11 +347,15 @@ all zero on release. DPI up/down markers in `[12]`/`[13]` (§6).
   all survived a mouse power cycle without it (`06-after-powercycle-*.jsonl`). The app still sends
   it on Apply, as Windows does.
 - Profile count / names / read: `ProfileDevice` returns failure for everything — `unknown`.
-- `unknown`: whether slots 1…5 hold separate DPI, polling, button and lighting data. Only the
-  pair 0/1 was compared, and it was identical. The app does not depend on the answer: when it
-  switches to a profile it selects the slot, reads `c0 00` and `c0 02`, writes what differs from
-  the profile it stored, and always writes the three lighting zones (which cannot be read back).
-  Test to run: select 2, change one DPI stage, select 1, read `c0 00`
+- Slots 1…5 hold separate button maps — verified (`09-slot-readback.jsonl`): slot 1 held function
+  65 on buttons 9 and 10 (assigned from the app), slot 2 still reported `42 43` (DPI up, DPI down),
+  and slot 1 reported `41 41` again after the return. So a button assignment must be written once
+  per profile.
+- `unknown`: whether the slots also hold separate DPI, polling and lighting data (all five slots
+  held the same DPI values during that test) and separate macro rows. The app does not depend on
+  the answer: when it switches to a profile it selects the slot, reads `c0 00` and `c0 02`, writes
+  what differs from the profile it stored, and always writes the three lighting zones (which cannot
+  be read back). Test to run: select 2, change one DPI stage, select 1, read `c0 00`
   (`docs/verification-checklist.md` §6).
 - While the mouse sleeps the dongle answers `c0 00` itself: firmware `0.3.0.0`, the product ID,
   profile 0 and every DPI stage 0. `c0 02` and the write `40 03` are rejected with `fa 0d`
@@ -363,6 +398,7 @@ The tools refuse these unless `--i-know` is given; the app never sends the first
 | polling | same · `SetReportRate`, enum `ReportRate` |
 | lighting | same · `SetLogoLEDAnimation`, `SetSideLEDAnimation`, `SetScrollBarLEDAnimation`, `SaveLEDAnimation`, enums `BacklitMode`/`BacklitTempo`; `LightingDevice` |
 | buttons | same · `SetButton`, `SetMacroKey`, `WriteMacroData`, `GetKeyMapIndexTable`, enums `MouseButtonNames`/`MouseButtonFunction`; `MacroDevice.setKeyActionsEntryProcessorCallBack` |
+| media keys, host-side actions | same · struct `KeyActionData`, enum `MouseMacroKeyDataType`; `ButtonVendorRead`, `SettingsDevice.getKeyActionCallbackHid`, `GetMacroSlotData` |
 | profiles, save | same · `SetCurrentProfileNumber`, `SetDeviceInformation`, `SaveMacroDataToMemory` |
 | transport | `Alienware_Peripherals_Common.dll` · `HidHelper` |
 
@@ -379,3 +415,6 @@ The tools refuse these unless `--i-know` is given; the app never sends the first
 5. Error codes in `[6]` after `0xFA`.
 6. Sleep timer command.
 9. Measured polling intervals (`hidprobe pollrate` while moving the mouse).
+10. Does the firmware carry out a consumer action (type 2) in a macro row? (§9 "Media keys")
+11. Does a button with function 0 push `c0 07` with `0xB0` on this firmware, and does function 65
+    push anything? (§9)

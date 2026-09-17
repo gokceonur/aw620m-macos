@@ -1,0 +1,11 @@
+# Do onboard slots hold separate data? Read-only apart from the profile select.
+# Before: profile 1 holds function 65 on buttons 9 and 10 (set from the app); profiles 2...5 were
+# visited from the app and never got a button write.
+c0 00 04 00 18 25 51 32
+c0 02 00 00 00
+40 03 01 00 02
+c0 00 04 00 18 25 51 32
+c0 02 00 00 00
+40 03 01 00 01
+c0 00 04 00 18 25 51 32
+c0 02 00 00 00

@@ -94,8 +94,33 @@ lighting, buttons) and two flags. `SettingsStore` writes the library to `setting
 - Keyboard keys use one macro slot per (profile, button) pair (`ButtonAction.macroSlot`), see
   `docs/protocol.md` §9. `DeviceSnapshot.merged` trusts a stored key only when the button points at
   that slot.
+- The mouse keeps one button map per slot (verified, `docs/protocol.md` §10), so every profile needs
+  its own assignments. "Copy to all profiles" in the Buttons tab writes the active profile's
+  buttons into the four other profiles of the library; each slot receives them when it is
+  activated. A profile that never met the mouse keeps such copied buttons on first contact
+  (`adoptingDeviceValues(of:keepingStoredButtons:)`).
 - Unused profiles get one default color each (blue, green, red, purple, orange), so the active
   profile can be read from the mouse itself.
+
+## Buttons
+
+Most actions are one function code of the mouse (`ButtonAction.commands`). Three kinds need more:
+
+- Keyboard keys and media keys live in a macro slot. A media key is a consumer-page action
+  (`MacroAction.consumer`), which the mouse sends on its own consumer control collection, so it
+  works without the app.
+- "Next profile" is the firmware's function 65. The mouse switches by itself; the app notices it
+  (after a `c0 07` push with unknown content, or with the next status report) and activates that
+  profile, which writes its lighting.
+- "Previous profile" does not exist in the firmware. `ButtonAction.isHandledByApp` marks such
+  actions: the button is written as disabled, the mouse reports each press with `c0 07`, and
+  `DeviceCoordinator.handlePress` carries the action out. Presses are counted and carried out one
+  profile switch at a time. The target is counted from the slot the mouse reports, not from the
+  library, because the mouse can be ahead of the app. It works only while the app runs.
+  `DeviceSnapshot.merged` reads "disabled" on the mouse as the stored app-side action.
+
+The popover lists the profiles only. The active DPI stage is changed in the DPI tab or with the
+DPI buttons of the mouse.
 
 ## Permissions
 
@@ -115,5 +140,6 @@ the key code table. Hardware checks are manual: `docs/verification-checklist.md`
 
 The app has no UI tests. For a look at the layout without Screen Recording permission, start the
 demo with `AW620M_SNAPSHOT_DIR=<dir>` and send `kill -USR2 <pid>`: `DebugSnapshot` writes
-`settings.png` and `popover.png` there. `FakeTransport.demo()` keeps DPI, polling rate and buttons
+`settings.png` and `popover.png` there. `--tab buttons` opens the window on a given tab, and the
+demo flag `--press-button 10` reports a press of that button ID three seconds after launch. `FakeTransport.demo()` keeps DPI, polling rate and buttons
 per profile, so switching profiles behaves like a mouse with separate slots.

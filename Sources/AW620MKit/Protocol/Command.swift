@@ -223,6 +223,12 @@ public struct MacroAction: Sendable, Hashable {
         MacroAction(type: Kind.keyboard.rawValue, byte1: modifiers, byte2: usage1, byte3: usage2, delayMilliseconds: delay)
     }
 
+    /// A consumer-page action: `[1]` usage low byte, `[2]` usage high byte (`KeyActionData`
+    /// `_consumerkeyLowByte` / `_consumerkeyHighByte`). Usage 0 releases the key.
+    public static func consumer(usage: UInt16, delay: UInt16 = 0) -> MacroAction {
+        MacroAction(type: Kind.consumer.rawValue, byte1: UInt8(usage & 0xFF), byte2: UInt8(usage >> 8), delayMilliseconds: delay)
+    }
+
     public var bytes: [UInt8] {
         [type, byte1, byte2, byte3, UInt8(delayMilliseconds & 0xFF), UInt8(delayMilliseconds >> 8)]
     }

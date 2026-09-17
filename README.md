@@ -7,7 +7,9 @@ dongle or the USB cable) directly over HID, with no third-party dependencies.
 Features: the mouse's battery percentage in the menu bar, DPI stages and polling rate, the three
 RGB lighting zones, button assignments, and five profiles. Each profile has its own name, DPI,
 polling rate, colors and buttons, and lives in one of the mouse's five onboard slots. Switch
-between them from the menu bar popover (or ⌘1…⌘5 while it is open).
+between them from the menu bar popover (or ⌘1…⌘5 while it is open), or with a mouse button
+assigned to "Next profile" or "Previous profile". A button can also send a keyboard key or a media
+key (play/pause, next and previous track, volume up and down, mute).
 
 ## Requirements
 
@@ -22,7 +24,8 @@ between them from the menu bar popover (or ⌘1…⌘5 while it is open).
 swift build                      # library, app and probe tool
 swift test                       # unit tests (no hardware needed)
 swift run AW620M --demo          # the app with a fake mouse, no permission prompt
-                                 # (`--show-settings` opens the window, `--select-profile 3` switches)
+                                 # (`--show-settings` opens the window, `--tab buttons` picks a tab,
+                                 #  `--select-profile 3` switches, `--press-button 10` fakes a press)
 scripts/run.sh                   # bundle + sign + launch the real app
 swift run hidprobe list          # which HID interfaces macOS sees
 ```

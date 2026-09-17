@@ -23,6 +23,9 @@ final class DeviceCoordinator {
     private var permissionPollTask: Task<Void, Never>?
     /// One debounce task per zone, so that writing three zones at once does not cancel two of them.
     private var lightingPreviewTasks: [LightingZone: Task<Void, Never>] = [:]
+    /// Profile steps asked for by button presses that were not carried out yet.
+    private var pendingProfileSteps = 0
+    private var profileStepTask: Task<Void, Never>?
 
     init(state: DeviceState, transport: any HIDTransport, policy: RetryPolicy = .default, store: SettingsStore? = nil) {
         self.state = state
@@ -155,8 +158,8 @@ final class DeviceCoordinator {
         }
     }
 
-    /// Re-reads only the device information block. Cheap: used after a DPI button press and after
-    /// each periodic status report, where it also notices a profile change made on the mouse
+    /// Re-reads only the device information block. Cheap: used after a button notification and after
+    /// each periodic status report. It also notices a profile change made on the mouse
     /// (a button assigned to "Next profile").
     func refreshDeviceInformation() async {
         guard !isBusy, state.deviceSettings != nil else { return }
@@ -225,6 +228,59 @@ final class DeviceCoordinator {
         } catch {
             state.lastError = String(describing: error)
         }
+    }
+
+    // MARK: Buttons the app carries out
+
+    /// A button whose function on the mouse is "disabled" was pressed. When the active profile gives
+    /// it an action that the app carries out (`ButtonAction.isHandledByApp`), do it now.
+    private func handlePress(of button: ButtonID) {
+        guard let action = state.library.active.settings.buttons[button], action.isHandledByApp else { return }
+        switch action {
+        case .previousProfile:
+            stepProfile(by: -1)
+        default:
+            break
+        }
+    }
+
+    /// Presses can arrive faster than a profile switch takes, so they are counted and carried out
+    /// one switch at a time: three fast presses move three profiles, in at most three switches.
+    private func stepProfile(by offset: Int) {
+        pendingProfileSteps += offset
+        guard profileStepTask == nil else { return }
+        profileStepTask = Task { [weak self] in
+            while let self, self.pendingProfileSteps != 0 {
+                let steps = self.pendingProfileSteps
+                self.pendingProfileSteps = 0
+                await self.performProfileStep(steps)
+            }
+            self?.profileStepTask = nil
+        }
+    }
+
+    private func performProfileStep(_ steps: Int) async {
+        guard state.deviceSettings != nil, !isBusy else { return }
+        do {
+            // Count from the slot the mouse is on. It can be ahead of the app when a button with the
+            // firmware's "Next profile" was pressed a moment ago.
+            let info = try await device.readDeviceInformation()
+            guard info.isMousePresent else { return }
+            let target = ProfileLibrary.slot(stepping: info.currentProfile, by: steps)
+            await activateProfile(target)
+        } catch {
+            state.lastError = String(describing: error)
+        }
+    }
+
+    /// Gives every other profile the button assignments of the active profile. The mouse keeps one
+    /// button map per onboard slot, so each profile receives them when it becomes active.
+    func copyButtonsToAllProfiles() {
+        let buttons = state.library.active.settings.buttons
+        for slot in ProfileLibrary.slots where slot != state.library.activeSlot {
+            state.library[slot].settings.buttons = buttons
+        }
+        persistLibrary()
     }
 
     func renameProfile(_ slot: Int, to name: String) {
@@ -446,8 +502,17 @@ final class DeviceCoordinator {
             }
         case .report(_, let response):
             switch response {
-            case .buttonEvent(let event) where event.kind == .dpiUp || event.kind == .dpiDown:
-                Task { await refreshDeviceInformation() }
+            case .buttonEvent(let event):
+                switch event.kind {
+                case .pressed(let button):
+                    handlePress(of: button)
+                case .dpiUp, .dpiDown, .other:
+                    // The mouse changed something by itself: the DPI stage, or the profile through
+                    // a button with the firmware's "Next profile".
+                    Task { await refreshDeviceInformation() }
+                case .released:
+                    break
+                }
             default:
                 break
             }

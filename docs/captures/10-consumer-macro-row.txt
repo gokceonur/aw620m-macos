@@ -1,0 +1,9 @@
+# NOT RUN YET. Does the firmware accept and keep a consumer (media) action in a macro row?
+# Run with --i-know: the probe's guard refuses macro row writes otherwise.
+# Spare slot 40: the app only uses slots 1...35, and no button points at slot 40.
+# Row: header (2 actions, 12 bytes), press consumer usage 0x00e9 (volume up), release + 250 ms.
+40 47 3c 00 02 00 0c 00 00 00 02 e9 00 00 00 00 02 00 00 00 fa 00
+# Read the slot back (same subcommand byte as the write).
+c0 47 04 00 00
+# Whether the mouse sends the usage can only be seen with a button press: assign
+# "Media key" to a side button in the app, Apply, press it while `hidprobe keys` runs.

@@ -93,7 +93,43 @@ public struct KeyboardKey: Sendable, Hashable, Codable {
     }
 }
 
-/// What a button does. Encoded by `ButtonAction.assignment`.
+/// Media keys: usages of the HID consumer page (0x0C). §9.
+///
+/// The mouse sends them itself, on the consumer control collection of its keyboard interface
+/// (report ID 2, one 16-bit usage, range 0…0x2FF), so they work without this app.
+public enum MediaKey: String, Sendable, CaseIterable, Codable {
+    case playPause
+    case nextTrack
+    case previousTrack
+    case volumeUp
+    case volumeDown
+    case mute
+
+    /// HID Usage Tables, consumer page.
+    public var usage: UInt16 {
+        switch self {
+        case .playPause: 0x00CD
+        case .nextTrack: 0x00B5
+        case .previousTrack: 0x00B6
+        case .volumeUp: 0x00E9
+        case .volumeDown: 0x00EA
+        case .mute: 0x00E2
+        }
+    }
+
+    public var label: String {
+        switch self {
+        case .playPause: "Play / Pause"
+        case .nextTrack: "Next track"
+        case .previousTrack: "Previous track"
+        case .volumeUp: "Volume up"
+        case .volumeDown: "Volume down"
+        case .mute: "Mute"
+        }
+    }
+}
+
+/// What a button does. Encoded by `ButtonAction.commands(for:profile:)`.
 public enum ButtonAction: Sendable, Hashable {
     case factoryDefault
     case disabled
@@ -101,12 +137,19 @@ public enum ButtonAction: Sendable, Hashable {
     case dpiUp
     case dpiDown
     case sniper
+    /// "Next profile": the firmware's own function (code 65). It works without this app.
     case cycleProfile
+    /// "Previous profile": the firmware has no such function. The button is written as disabled,
+    /// the mouse then reports each press (`c0 07`), and the app switches the profile. It works only
+    /// while the app runs. See `isHandledByApp`.
+    case previousProfile
     case fn1
     case fn2
     /// A key press, stored in a macro slot. Each (profile, button) pair owns one slot, see
     /// `ButtonAction.macroSlot(profile:button:)`.
     case keyboard(KeyboardKey)
+    /// A media key, stored in the same macro slot as a consumer-page action.
+    case media(MediaKey)
 
     public var label: String {
         switch self {
@@ -117,9 +160,21 @@ public enum ButtonAction: Sendable, Hashable {
         case .dpiDown: "DPI down"
         case .sniper: "Sniper (hold)"
         case .cycleProfile: "Next profile"
+        case .previousProfile: "Previous profile"
         case .fn1: "Fn 1"
         case .fn2: "Fn 2"
         case .keyboard(let key): String(format: "Key 0x%02X%@", key.usage, key.modifiers.isEmpty ? "" : " + modifiers")
+        case .media(let key): key.label
+        }
+    }
+
+    /// True when the mouse only reports the press and this app carries out the action.
+    /// On the wire such a button is `disabled` (function code 0), which is how the Windows software
+    /// runs its own host-side actions (`SettingsDevice.getKeyActionCallbackHid`).
+    public var isHandledByApp: Bool {
+        switch self {
+        case .previousProfile: true
+        default: false
         }
     }
 
@@ -141,11 +196,19 @@ public enum ButtonAction: Sendable, Hashable {
             return [.setButton(button, function: ButtonFunctionCode.sniper, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
         case .cycleProfile:
             return [.setButton(button, function: ButtonFunctionCode.changeProfile, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
+        case .previousProfile:
+            return [.setButton(button, function: ButtonFunctionCode.disabled, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
         case .fn1:
             return [.setButton(button, function: ButtonFunctionCode.fn1, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
         case .fn2:
             return [.setButton(button, function: ButtonFunctionCode.fn2, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
         case .keyboard(let key):
+            let slot = ButtonAction.macroSlot(profile: profile, button: button)
+            return [
+                .writeMacroRow(slot: slot, page: 0, actions: ButtonAction.macroActions(for: key)),
+                .setButton(button, function: slot, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0),
+            ]
+        case .media(let key):
             let slot = ButtonAction.macroSlot(profile: profile, button: button)
             return [
                 .writeMacroRow(slot: slot, page: 0, actions: ButtonAction.macroActions(for: key)),
@@ -157,7 +220,7 @@ public enum ButtonAction: Sendable, Hashable {
     /// The macro slot the assignment writes, for the save packet (0 = none).
     public func macroSlot(for button: ButtonID, profile: Int = 1) -> UInt8 {
         switch self {
-        case .keyboard: ButtonAction.macroSlot(profile: profile, button: button)
+        case .keyboard, .media: ButtonAction.macroSlot(profile: profile, button: button)
         default: 0
         }
     }
@@ -183,6 +246,13 @@ public enum ButtonAction: Sendable, Hashable {
         return [MacroAction.header(actionCount: 2), press, release]
     }
 
+    /// The same shape for a media key: "press usage, release, 250 ms" as consumer actions.
+    public static func macroActions(for key: MediaKey) -> [MacroAction] {
+        let press = MacroAction.consumer(usage: key.usage)
+        let release = MacroAction.consumer(usage: 0, delay: 250)
+        return [MacroAction.header(actionCount: 2), press, release]
+    }
+
     /// Decodes a function code from the `c0 02` map into the closest action; nil when the code
     /// means a macro slot or something this app does not model.
     public static func from(functionCode code: UInt8, redefinedKey: UInt8 = 0) -> ButtonAction? {
@@ -202,8 +272,10 @@ public enum ButtonAction: Sendable, Hashable {
 }
 
 extension ButtonAction: Codable {
-    private enum CodingKeys: String, CodingKey { case type, function, usage, modifiers }
-    private enum Kind: String, Codable { case factoryDefault, disabled, mouse, dpiUp, dpiDown, sniper, cycleProfile, fn1, fn2, keyboard }
+    private enum CodingKeys: String, CodingKey { case type, function, usage, modifiers, media }
+    private enum Kind: String, Codable {
+        case factoryDefault, disabled, mouse, dpiUp, dpiDown, sniper, cycleProfile, previousProfile, fn1, fn2, keyboard, media
+    }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -215,12 +287,14 @@ extension ButtonAction: Codable {
         case .dpiDown: self = .dpiDown
         case .sniper: self = .sniper
         case .cycleProfile: self = .cycleProfile
+        case .previousProfile: self = .previousProfile
         case .fn1: self = .fn1
         case .fn2: self = .fn2
         case .keyboard:
             let usage = try container.decode(UInt8.self, forKey: .usage)
             let modifiers = try container.decodeIfPresent(UInt8.self, forKey: .modifiers) ?? 0
             self = .keyboard(KeyboardKey(usage: usage, modifiers: HIDModifiers(rawValue: modifiers)))
+        case .media: self = .media(try container.decode(MediaKey.self, forKey: .media))
         }
     }
 
@@ -236,12 +310,16 @@ extension ButtonAction: Codable {
         case .dpiDown: try container.encode(Kind.dpiDown, forKey: .type)
         case .sniper: try container.encode(Kind.sniper, forKey: .type)
         case .cycleProfile: try container.encode(Kind.cycleProfile, forKey: .type)
+        case .previousProfile: try container.encode(Kind.previousProfile, forKey: .type)
         case .fn1: try container.encode(Kind.fn1, forKey: .type)
         case .fn2: try container.encode(Kind.fn2, forKey: .type)
         case .keyboard(let key):
             try container.encode(Kind.keyboard, forKey: .type)
             try container.encode(key.usage, forKey: .usage)
             try container.encode(key.modifiers.rawValue, forKey: .modifiers)
+        case .media(let key):
+            try container.encode(Kind.media, forKey: .type)
+            try container.encode(key, forKey: .media)
         }
     }
 }

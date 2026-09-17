@@ -46,11 +46,14 @@ public struct MouseSettings: Sendable, Hashable, Codable {
 
     /// The part of `self` that the mouse can report: DPI, polling rate and buttons of `device`
     /// replace the stored ones. Used the first time a profile meets the mouse.
-    public func adoptingDeviceValues(of device: MouseSettings) -> MouseSettings {
+    ///
+    /// With `keepingStoredButtons`, a button that already has a stored action keeps it. A profile
+    /// that never met the mouse has no stored buttons, unless the user copied assignments into it.
+    public func adoptingDeviceValues(of device: MouseSettings, keepingStoredButtons: Bool = false) -> MouseSettings {
         var copy = self
         copy.dpi = device.dpi
         copy.pollingRate = device.pollingRate
-        for (button, action) in device.buttons {
+        for (button, action) in device.buttons where !(keepingStoredButtons && copy.buttons[button] != nil) {
             copy.buttons[button] = action
         }
         return copy

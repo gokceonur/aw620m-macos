@@ -6,6 +6,7 @@ import Testing
     static let samples: [ButtonAction] = [
         .factoryDefault, .disabled, .mouse(.back), .dpiUp, .dpiDown, .sniper, .cycleProfile, .fn1, .fn2,
         .keyboard(KeyboardKey(usage: 0x68, modifiers: [.leftCommand, .leftShift])),
+        .previousProfile, .media(.playPause), .media(.volumeDown),
     ]
 
     @Test(arguments: samples)
@@ -20,6 +21,13 @@ import Testing
         let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(object["type"] as? String == "keyboard")
         #expect(object["usage"] as? Int == 4)
+    }
+
+    @Test func mediaKeyIsStoredByName() throws {
+        let data = try JSONEncoder().encode(ButtonAction.media(.nextTrack))
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["type"] as? String == "media")
+        #expect(object["media"] as? String == "nextTrack")
     }
 
     @Test func settingsRoundTrip() throws {

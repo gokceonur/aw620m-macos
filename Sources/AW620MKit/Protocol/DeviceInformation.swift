@@ -86,10 +86,15 @@ public struct ButtonMap: Sendable, Hashable {
 /// A `c0 07` push: which physical button is held, or a DPI stage change. §9.
 public struct ButtonEvent: Sendable, Hashable {
     public enum Kind: Sendable, Hashable {
+        /// A button whose function is "disabled" is held. The app may carry out its own action.
         case pressed(ButtonID)
+        /// All button positions are zero.
         case released
         case dpiUp
         case dpiDown
+        /// Any other non-zero content. Its meaning is not known; the app re-reads `c0 00` after it,
+        /// because the mouse may have changed its DPI stage or its profile.
+        case other
     }
 
     public let kind: Kind
@@ -111,7 +116,8 @@ public struct ButtonEvent: Sendable, Hashable {
                 return ButtonEvent(kind: .pressed(button), raw: bytes)
             }
         }
-        return ButtonEvent(kind: .released, raw: bytes)
+        let positions = bytes[ProtocolConstants.Offset.payload..<ProtocolConstants.Offset.payload + 10]
+        return ButtonEvent(kind: positions.contains { $0 != 0 } ? .other : .released, raw: bytes)
     }
 }
 

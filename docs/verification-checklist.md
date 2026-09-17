@@ -44,11 +44,14 @@ close any other AW620M tool (a node-hid daemon holds the interface exclusively).
 
 - [ ] Forward button → F13: `hidprobe script` with the macro row, `40 1a 07 00 05 05 …` and the save;
       confirm in a text field; restore with `40 1a 07 00 05 ff …` + save. Never touch button 1.
+- [ ] Media key row: `hidprobe script docs/captures/10-consumer-macro-row.txt --i-know --record …` writes a
+      consumer action into spare slot 40 and reads it back. Then the press test of §7.
 
 ## 6. Profiles
 
+- [x] Button maps are separate per slot (`09-slot-readback.jsonl`): slot 1 `41 41`, slot 2 `42 43`.
 - [ ] `40 03 01 00 02`, `info` shows profile 2; change one stage; back to 1; `info` shows the old values.
-      This answers whether the slots hold separate data (`docs/protocol.md` §10). The app works in both cases.
+      This answers whether the slots also hold separate DPI data (`docs/protocol.md` §10). The app works in both cases.
 - [ ] Same for lighting, by eye: on profile 2 set the logo to a new color with `40 11 …`, select 1, select 2.
       Does the logo come back in the new color without any lighting write?
 - [ ] Same for macro rows: write a key to one slot on profile 1, select 2, read the slot with `c0 <0x20+slot-1> 04 00`.
@@ -62,12 +65,21 @@ close any other AW620M tool (a node-hid daemon holds the interface exclusively).
       each; switch back and forth from the popover; pointer speed, colors and the key follow.
 - [ ] Settings: edit something, click another profile without Apply → the dialog offers
       "Apply and switch", "Discard changes", "Cancel".
-- [ ] Assign "Next profile" to a button, press it: within 30 s the popover shows the new profile.
+- [ ] Assign "Next profile" to a button, press it: the mouse switches at once. Does the popover follow
+      at once (then the mouse pushes `c0 07` for function 65) or only within 30 s? Record with
+      `hidprobe record` while pressing.
+- [ ] Assign "Previous profile" to a button, Apply, press it: the app switches one profile back
+      (from profile 1 to profile 5). This needs the `c0 07` push with `0xB0`, which was only seen
+      in the decompile. With the app closed the button does nothing.
+- [ ] Assign "Media key → Volume up" to a side button, Apply, press it: the macOS volume overlay
+      shows. This answers whether the firmware carries out consumer actions (`docs/protocol.md` §9).
+      Also try Play / Pause with a player open. `hidprobe keys` prints the raw report (ID 2).
+- [ ] "Copy to all profiles…", then switch through the profiles: the profile buttons work in each.
 - [ ] Quit and relaunch: names, colors and the active profile are still there.
 
 - [ ] `scripts/run.sh`: menu bar shows the percentage within 2 s; unplug → icon changes within 1 s; plug → recovers without relaunch.
 - [ ] `scripts/reset-tcc.sh` + relaunch: prompt once; deny → explanation view; grant in System Settings → recovers.
-- [ ] Popover DPI picker moves the pointer speed; physical DPI button updates the picker.
+- [ ] DPI tab: the active stage picker moves the pointer speed; a physical DPI button updates it.
 - [ ] Lighting tab preview shows live; Apply survives a power cycle.
 - [ ] Buttons tab: back → F13 lands in the test area.
 - [ ] Sleep: with the mouse asleep, Apply shows "move the mouse"; after moving it, Apply succeeds.

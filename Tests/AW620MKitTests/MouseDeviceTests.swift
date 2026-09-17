@@ -324,6 +324,31 @@ import Testing
         await device.stop()
     }
 
+    @Test func mediaKeyAndPreviousProfileAreWrittenOnceAndThenRecognized() async throws {
+        let (transport, device) = try await Self.demoDevice()
+        var profile = MouseProfile.factoryDefault(slot: 2)
+        profile.isSynced = true
+        profile.settings.buttons[.side1] = .media(.volumeUp)
+        profile.settings.buttons[.dpiDown] = .previousProfile
+        let activation = try await device.activateProfile(profile)
+        #expect(activation.written.buttons == [.side1: .media(.volumeUp), .dpiDown: .previousProfile])
+        let macroSub = ProtocolConstants.Sub.macroSlotBase + ButtonAction.macroSlot(profile: 2, button: .side1) - 1
+        let writes = await transport.writes
+        let macroRow = writes.first { $0[1] == macroSub }?.bytes
+        // The press action of the row: consumer type 2, usage 0x00E9 little-endian.
+        #expect(macroRow.map { Array($0[10...12]) } == [0x02, 0xE9, 0x00])
+        // "Previous profile" reaches the mouse as function 0 (disabled) on button 10.
+        let buttonWrite = writes.first { $0[1] == 0x1A && $0[4] == 10 }?.bytes
+        #expect(buttonWrite?[5] == 0)
+        // The mouse reports a macro slot and "disabled"; the stored profile explains both.
+        await transport.clearWrites()
+        let again = try await device.activateProfile(profile)
+        #expect(again.written.isEmpty)
+        #expect(again.settings.buttons[.dpiDown] == .previousProfile)
+        #expect(again.settings.buttons[.side1] == .media(.volumeUp))
+        await device.stop()
+    }
+
     @Test func demoMouseKeepsProfilesApart() async throws {
         let (_, device) = try await Self.demoDevice()
         var gaming = MouseProfile.factoryDefault(slot: 2)

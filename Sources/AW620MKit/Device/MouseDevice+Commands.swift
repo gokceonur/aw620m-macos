@@ -137,7 +137,10 @@ public extension MouseDevice {
         let snapshot = try await readSnapshot()
         let target = profile.isSynced
             ? profile.settings
-            : profile.settings.adoptingDeviceValues(of: snapshot.merged(with: profile.settings, lightingIsOnMouse: false))
+            : profile.settings.adoptingDeviceValues(
+                of: snapshot.merged(with: profile.settings, lightingIsOnMouse: false),
+                keepingStoredButtons: true
+            )
         let current = snapshot.merged(with: profile.settings, lightingIsOnMouse: false)
         var diff = MouseSettings.diff(from: current, to: target)
         diff.lighting = [:]

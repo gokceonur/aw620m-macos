@@ -16,6 +16,7 @@
   "setButton(side2, dpiUp)": "40 1a 07 00 05 42 00 00 00 00 00",
   "setButton(side1, mouse back)": "40 1a 07 00 04 40 00 00 00 04 00",
   "writeMacroRow(slot 5 page 0, F13)": "40 24 3c 00 02 00 0c 00 00 00 01 00 68 00 00 00 01 00 00 00 fa 00",
+  "writeMacroRow(slot 4 page 0, volume up)": "40 23 3c 00 02 00 0c 00 00 00 02 e9 00 00 00 00 02 00 00 00 fa 00",
   "saveSettings": "40 60 07 00 2d 30 01 00 00 00 00",
   "saveLighting": "40 60 07 00 2d 30 00 01",
   "saveButton(slot 5)": "40 60 07 00 2d 30 00 00 01 05 05",

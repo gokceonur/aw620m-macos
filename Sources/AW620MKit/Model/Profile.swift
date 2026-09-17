@@ -76,6 +76,13 @@ public struct ProfileLibrary: Sendable, Hashable, Codable {
         slots.contains(profile) ? profile : slots.lowerBound
     }
 
+    /// The slot `offset` steps away from `slot`, wrapping around: one step before slot 1 is slot 5.
+    public static func slot(stepping slot: Int, by offset: Int) -> Int {
+        let count = slots.count
+        let index = Self.slot(forDeviceProfile: slot) - slots.lowerBound
+        return slots.lowerBound + (((index + offset) % count) + count) % count
+    }
+
     public var active: MouseProfile {
         get { self[activeSlot] }
         set { self[activeSlot] = newValue }
