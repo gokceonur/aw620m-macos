@@ -1,0 +1,9 @@
+# Restore forward button (ID 5) to factory default, then the first save packets with golden values.
+40 1a 07 00 05 ff 00 00 00 00 00
+c0 02 00 00 00
+# save button area (slot 0 = no macro)
+40 60 07 00 2d 30 00 00 01 00 00
+# save settings area (DPI/polling/LOD unchanged from the golden readback)
+40 60 07 00 2d 30 01 00 00 00 00
+c0 00 04 00 18 25 51 32
+c0 02 00 00 00

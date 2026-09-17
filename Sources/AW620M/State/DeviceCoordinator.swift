@@ -102,14 +102,20 @@ final class DeviceCoordinator {
             state.deviceInformation = info
             var settings = try await device.readSettings(information: info)
             let stored = try? store.load()
-            settings.lighting = stored?.lighting ?? MouseSettings.factoryDefault.lighting
+            // Lighting cannot be read back. Without a settings file the mouse's look is unknown, so
+            // `deviceSettings.lighting` stays empty: the draft then differs and Apply can write it.
+            settings.lighting = stored?.lighting ?? [:]
             for (button, action) in stored?.buttons ?? [:] where settings.buttons[button] == nil {
                 settings.buttons[button] = action
             }
             let hadDirtyDraft = state.deviceSettings != nil && state.isDirty
             state.deviceSettings = settings
             if !hadDirtyDraft {
-                state.draft = settings
+                var draft = settings
+                for zone in LightingZone.allCases where draft.lighting[zone] == nil {
+                    draft.lighting[zone] = state.draft.lighting[zone] ?? .factoryDefault
+                }
+                state.draft = draft
             }
             state.lastSyncDate = Date()
             state.lastError = nil

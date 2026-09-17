@@ -73,7 +73,7 @@ struct LightingTab: View {
                 ApplyBar(
                     state: state,
                     coordinator: coordinator,
-                    note: "Changes show on the mouse as you edit. Apply saves them to the onboard profile; Revert restores the saved look."
+                    note: "Changes show on the mouse as you edit, and the mouse keeps them. Apply records them as your saved look; Revert writes the previous look back."
                 )
             }
         }

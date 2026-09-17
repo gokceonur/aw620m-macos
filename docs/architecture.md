@@ -58,8 +58,11 @@ of waiting through retries. A `0xFA` echo becomes `mouseAsleep` for code `0x0D` 
 | DPI stage values, polling rate | on Apply | on Apply (`40 60 … 01`) |
 | button assignments | on Apply | on Apply, once per button |
 
-Reason: the cost of onboard flash writes is unknown and the Windows software also separates the
-setting from the save. On connect the mouse is read (`c0 00`, `c0 02`) and wins for what it can
+Reason: hardware tests showed that every accepted write survives a mouse power cycle even without
+the save packet, so each write may well touch flash; batching behind Apply keeps a slider drag from
+becoming hundreds of writes. The Windows software also separates the setting from the save, and
+the app sends the save on Apply as Windows does. Lighting previews are therefore real changes:
+Revert writes the previous look back. On connect the mouse is read (`c0 00`, `c0 02`) and wins for what it can
 report; lighting and keyboard assignments, which it cannot report, come from
 `~/Library/Application Support/AW620M/settings.json`.
 

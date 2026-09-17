@@ -212,8 +212,9 @@ Packet: `40 <zone> 0c 00 <effect> <brightness> <tempo> <r1 g1 b1> <r2 g2 b2> <r3
   is `00 b0 f0`.
 - Before writing lighting the plugin selects the target profile (`40 03`, §10).
 - Persist: `40 60 07 00 <pid lo> <pid hi> 00 01` (`MouseDevice.SaveLEDAnimation`), sent once after
-  the zone writes when the user saves. Without it the change is live but lost on power cycle
-  (expected; `unverified`).
+  the zone writes when the user saves. Observed: the unsaved preview of `04-lighting-preview`
+  was still on the mouse after the user switched it off and on, so zone writes stick without
+  the save packet.
 - Read back: `unknown`. The device information block has no lighting fields.
 
 ## 9. Buttons
@@ -273,6 +274,12 @@ Row packet: `40 <0x1f + slot> <len> <page> <10 × 6-byte actions>`; first page a
   `40 24 3c 00 02 00 0c 00 00 00 01 00 68 00 00 00 01 00 00 00 fa 00`
 - Then `40 1a 07 00 05 05 00 00 00 00 00` and the save with slot 5 (§10).
 
+Verified end to end (`05-button-f13-assign.jsonl`, `05-button-f13-keys.jsonl`): the row and the
+assignment were acknowledged, `c0 02` showed `05` for button 5, and pressing the front side button
+produced `01 00 00 68 …` (F13) for 10 ms, then the release report, on the mouse's keyboard
+interface — without any save packet. Button 5 is the forward (front) side button; the rear one
+kept its default. `40 1a 07 00 05 ff …` restored it (`07-button-restore-and-save.jsonl`).
+
 ### Read — `c0 02 00 00 00` (`MouseDevice.GetKeyMapIndexTable`)
 
 Reply `[4…33]`: function code per button ID (index 0 = button 1). Windows reads it with a 5 ms
@@ -295,9 +302,14 @@ all zero on release. DPI up/down markers in `[12]`/`[13]` (§6).
   profile 0 were accepted).
 - Save (`MouseDevice.SetDeviceInformation` / `SaveLEDAnimation` / `SaveMacroDataToMemory`):
   `40 60 07 00 <pid lo> <pid hi> <profileFlag> <lightingFlag> <buttonFlag> <slot> <slot>`
-  - settings (DPI stages, polling, LOD, modes): `40 60 07 00 2d 30 01 00 00 00 00`
-  - lighting: `40 60 07 00 2d 30 00 01`
-  - button: `40 60 07 00 2d 30 00 00 01 <slot> <slot>` (slot 0 when no macro was written)
+  - settings (DPI stages, polling, LOD, modes): `40 60 07 00 2d 30 01 00 00 00 00` — accepted (`ac`)
+  - lighting: `40 60 07 00 2d 30 00 01` — not sent yet
+  - button: `40 60 07 00 2d 30 00 00 01 <slot> <slot>` (slot 0 when no macro was written) — accepted
+  Both accepted saves were sent with unchanged values and left `c0 00` and `c0 02` unchanged
+  (`07-button-restore-and-save.jsonl`).
+- What the save adds is unclear: the active profile, the lighting preview and the F13 assignment
+  all survived a mouse power cycle without it (`06-after-powercycle-*.jsonl`). The app still sends
+  it on Apply, as Windows does.
 - Profile count / names / read: `ProfileDevice` returns failure for everything — `unknown`.
 
 ## 11. Power and sensor settings
@@ -346,9 +358,8 @@ The tools refuse these unless `--i-know` is given; the app never sends the first
 2. Button IDs — answered: 1…5, 9, 10.
 3. Reads are rejected with `fa 0d` while the mouse sleeps (answered). Still open: are `0x40` writes
    rejected the same way?
-4. Whether lighting writes persist across a dongle re-plug without `40 60`.
+4. Answered: writes persist across a mouse power cycle without `40 60`. Open: what `40 60` adds
+   (perhaps the copy that a factory reset or profile switch restores).
 5. Error codes in `[6]` after `0xFA`.
 6. Sleep timer command.
-7. Whether the unsaved lighting preview survives a mouse power cycle (zone mapping: answered).
-8. Keyboard-key assignment through a macro slot (needs a button press to confirm).
 9. Measured polling intervals (`hidprobe pollrate` while moving the mouse).
