@@ -1,8 +1,14 @@
 #!/bin/zsh
 # Builds AW620M.app from the SwiftPM executable and signs it.
-# AW620M_SIGN_IDENTITY: an "Apple Development: …" identity keeps the Input Monitoring grant
-# stable across builds (TCC keys on bundle ID + certificate). Unset → ad-hoc signature, which
-# changes the cdhash on every build and makes macOS ask again.
+#
+# Signing:
+#   default                      ad-hoc signature (no keychain access, never blocks). The cdhash
+#                                changes on every build, so macOS asks for Input Monitoring again.
+#   AW620M_SIGN_IDENTITY=auto    first "Apple Development" identity in the keychain. Keeps the
+#                                Input Monitoring grant stable across builds (TCC keys on bundle ID
+#                                + certificate). The first run shows a keychain dialog for codesign:
+#                                answer "Always Allow" or the script blocks until you do.
+#   AW620M_SIGN_IDENTITY=<name>  a specific identity.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,14 +27,15 @@ if [[ -f App/AppIcon.icns ]]; then
 fi
 
 IDENTITY="${AW620M_SIGN_IDENTITY:-}"
-if [[ -z "$IDENTITY" ]]; then
+if [[ "$IDENTITY" == "auto" ]]; then
   IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development/ {print $2; exit}')"
+  [[ -n "$IDENTITY" ]] || { echo "no Apple Development identity found; signing ad-hoc"; }
 fi
 if [[ -n "$IDENTITY" ]]; then
-  echo "signing with: $IDENTITY"
+  echo "signing with: $IDENTITY (a keychain dialog may appear the first time; choose Always Allow)"
   codesign --force --options runtime --timestamp=none --entitlements App/AW620M.entitlements --sign "$IDENTITY" "$APP"
 else
-  echo "signing ad-hoc (set AW620M_SIGN_IDENTITY for a stable TCC entry)"
+  echo "signing ad-hoc (set AW620M_SIGN_IDENTITY=auto for a stable Input Monitoring grant)"
   codesign --force --sign - "$APP"
 fi
 codesign --verify --verbose=2 "$APP"

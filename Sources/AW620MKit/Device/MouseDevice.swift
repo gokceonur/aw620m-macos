@@ -39,9 +39,14 @@ public actor MouseDevice {
     public func start() async throws {
         guard !isStarted else { return }
         isStarted = true
-        pumpTask = Task { [transport] in
-            for await event in transport.events {
-                await self.handle(event)
+        // The transport's event stream is single-consumer and would end for good if this task were
+        // cancelled, so it is created once and survives `stop()`; `start()` after `stop()` reuses it.
+        if pumpTask == nil {
+            pumpTask = Task { [weak self, transport] in
+                for await event in transport.events {
+                    guard let self else { return }
+                    await self.handle(event)
+                }
             }
         }
         try await transport.start()
@@ -53,13 +58,16 @@ public actor MouseDevice {
         refreshTask?.cancel()
         refreshTask = nil
         await transport.stop()
-        pumpTask?.cancel()
-        pumpTask = nil
         pendingReplies?.finish()
         pendingReplies = nil
         info = nil
+        lastStatus = nil
         for (_, continuation) in subscribers { continuation.finish() }
         subscribers.removeAll()
+    }
+
+    deinit {
+        pumpTask?.cancel()
     }
 
     /// A new stream of device events. Each subscriber gets every event from now on.

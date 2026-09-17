@@ -189,4 +189,20 @@ import Testing
         }
         await device.stop()
     }
+
+    @Test func stopThenStartDeliversEventsAgain() async throws {
+        let transport = FakeTransport(rules: [Self.statusRule(battery: 50)])
+        let device = MouseDevice(transport: transport, policy: .test)
+        try await device.start()
+        try await device.waitForAttach(timeout: .seconds(1))
+        await device.stop()
+        #expect(await device.info == nil)
+        let events = await device.events()
+        try await device.start()
+        let collected = await Self.collect(events, count: 1)
+        if case .attached = collected.first {} else { Issue.record("expected attached after restart") }
+        let status = try await device.requestStatus()
+        #expect(status.batteryPercent == 50)
+        await device.stop()
+    }
 }

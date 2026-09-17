@@ -24,9 +24,10 @@ scripts/run.sh                   # bundle + sign + launch the real app
 swift run hidprobe list          # which HID interfaces macOS sees
 ```
 
-`scripts/bundle.sh` signs with an *Apple Development* identity when one is available
-(`AW620M_SIGN_IDENTITY` overrides the choice). Ad-hoc signatures change on every build and make
-macOS ask for Input Monitoring again; `scripts/reset-tcc.sh` clears the entry on purpose.
+`scripts/bundle.sh` signs ad-hoc by default. Ad-hoc signatures change on every build and make
+macOS ask for Input Monitoring again; set `AW620M_SIGN_IDENTITY=auto` to sign with your *Apple
+Development* identity instead (the first run shows a keychain dialog for `codesign`; choose
+"Always Allow"). `scripts/reset-tcc.sh` clears the Input Monitoring entry on purpose.
 
 ## Protocol
 
