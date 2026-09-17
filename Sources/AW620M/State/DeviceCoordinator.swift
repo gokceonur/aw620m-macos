@@ -1,18 +1,37 @@
 import AppKit
 import AW620MKit
 import Foundation
+import ServiceManagement
 
 /// Bridges `MouseDevice` events into `DeviceState` and turns UI intents into device calls.
+///
+/// Sync policy (`docs/architecture.md`): actions that only change RAM-like state on the mouse
+/// (active DPI stage, profile selection, lighting preview) are written immediately; everything
+/// that lands in onboard memory (DPI values, polling rate, button map, saved lighting) waits for
+/// an explicit Apply, which writes the diff and saves once per area.
 @MainActor
 final class DeviceCoordinator {
     let state: DeviceState
     private let device: MouseDevice
+    private let store: SettingsStore
     private var eventTask: Task<Void, Never>?
     private var permissionPollTask: Task<Void, Never>?
+    private var lightingPreviewTask: Task<Void, Never>?
 
-    init(state: DeviceState, transport: any HIDTransport, policy: RetryPolicy = .default) {
+    init(state: DeviceState, transport: any HIDTransport, policy: RetryPolicy = .default, store: SettingsStore? = nil) {
         self.state = state
         self.device = MouseDevice(transport: transport, policy: policy)
+        if let store {
+            self.store = store
+        } else if state.isDemo {
+            self.store = SettingsStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("AW620M-demo/settings.json"))
+        } else {
+            self.store = .standard()
+        }
+        if let stored = try? self.store.load() {
+            state.draft = stored
+        }
+        refreshLaunchAtLogin()
     }
 
     // MARK: Lifecycle
@@ -48,6 +67,7 @@ final class DeviceCoordinator {
     func stop() async {
         permissionPollTask?.cancel()
         permissionPollTask = nil
+        lightingPreviewTask?.cancel()
         await device.stop()
         eventTask?.cancel()
         eventTask = nil
@@ -60,6 +80,8 @@ final class DeviceCoordinator {
         state.connection = .noDongle
         state.batteryPercent = nil
         state.deviceInfo = nil
+        state.deviceSettings = nil
+        state.deviceInformation = nil
         await start()
     }
 
@@ -69,6 +91,160 @@ final class DeviceCoordinator {
         } catch {
             state.lastError = String(describing: error)
         }
+    }
+
+    // MARK: Settings sync
+
+    /// Reads what the mouse can report and merges the stored lighting and keyboard assignments,
+    /// which the mouse cannot describe back (§8, §9).
+    func loadFromDevice() async {
+        guard !state.isLoadingSettings else { return }
+        state.isLoadingSettings = true
+        defer { state.isLoadingSettings = false }
+        do {
+            let info = try await device.readDeviceInformation()
+            state.deviceInformation = info
+            var settings = try await device.readSettings()
+            let stored = try? store.load()
+            settings.lighting = stored?.lighting ?? MouseSettings.factoryDefault.lighting
+            for (button, action) in stored?.buttons ?? [:] where settings.buttons[button] == nil {
+                settings.buttons[button] = action
+            }
+            let hadDirtyDraft = state.deviceSettings != nil && state.isDirty
+            state.deviceSettings = settings
+            if !hadDirtyDraft {
+                state.draft = settings
+            }
+            state.lastSyncDate = Date()
+            state.lastError = nil
+        } catch {
+            state.lastError = String(describing: error)
+        }
+    }
+
+    /// Re-reads only the device information block (cheap; after a DPI button press).
+    func refreshDeviceInformation() async {
+        do {
+            let info = try await device.readDeviceInformation()
+            state.deviceInformation = info
+            state.deviceSettings?.dpi = info.dpi
+            state.draft.dpi.activeIndex = info.dpi.activeIndex
+            state.draft.profileIndex = info.currentProfile
+        } catch {
+            state.lastError = String(describing: error)
+        }
+    }
+
+    // MARK: Write-through intents
+
+    func selectDPIStage(_ index: Int) async {
+        do {
+            try await device.selectDPIStage(index)
+            state.deviceSettings?.dpi.activeIndex = index
+            state.draft.dpi.activeIndex = index
+            state.lastError = nil
+        } catch {
+            state.lastError = String(describing: error)
+        }
+    }
+
+    func selectProfile(_ index: Int) async {
+        do {
+            try await device.selectProfile(index)
+            state.draft.profileIndex = index
+            state.deviceSettings?.profileIndex = index
+            state.lastError = nil
+            await loadFromDevice()
+        } catch {
+            state.lastError = String(describing: error)
+        }
+    }
+
+    /// Shows a lighting change on the mouse without saving it, debounced to one write per 100 ms.
+    func previewLighting(_ zone: LightingZone, _ setting: LightingSetting) {
+        lightingPreviewTask?.cancel()
+        lightingPreviewTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(100))
+            guard let self, !Task.isCancelled else { return }
+            do {
+                try await self.device.previewLighting(zone, setting)
+            } catch DeviceError.notAttached {
+                // No device: the draft still updates; nothing to show.
+            } catch {
+                self.state.lastError = String(describing: error)
+            }
+        }
+    }
+
+    // MARK: Apply / revert
+
+    func applyDraft() async {
+        guard let current = state.deviceSettings else {
+            // No device read yet: keep the draft on disk only.
+            persistDraft()
+            return
+        }
+        let diff = MouseSettings.diff(from: current, to: state.draft)
+        guard !diff.isEmpty else { return }
+        state.isApplying = true
+        defer { state.isApplying = false }
+        do {
+            try await device.apply(diff, profileIndex: max(state.draft.profileIndex, 1))
+            state.deviceSettings = state.draft
+            state.lastSyncDate = Date()
+            state.lastError = nil
+            persistDraft()
+        } catch {
+            state.lastError = String(describing: error)
+        }
+    }
+
+    func revertDraft() {
+        guard let current = state.deviceSettings else { return }
+        let previewed = state.draft.lighting
+        state.draft = current
+        for (zone, setting) in current.lighting where previewed[zone] != setting {
+            previewLighting(zone, setting)
+        }
+    }
+
+    private func persistDraft() {
+        do {
+            try store.save(state.draft)
+        } catch {
+            state.lastError = "Could not save settings.json: \(error)"
+        }
+    }
+
+    func factoryReset() async {
+        do {
+            try await device.factoryReset()
+            try? await Task.sleep(for: .milliseconds(500))
+            state.deviceSettings = nil
+            await loadFromDevice()
+        } catch {
+            state.lastError = String(describing: error)
+        }
+    }
+
+    // MARK: Launch at login
+
+    func refreshLaunchAtLogin() {
+        state.launchAtLogin = SMAppService.mainApp.status == .enabled
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            state.launchAtLoginError = nil
+        } catch {
+            state.launchAtLoginError = "Launch at login needs the bundled app (scripts/run.sh): \(error.localizedDescription)"
+        }
+        refreshLaunchAtLogin()
     }
 
     // MARK: Permissions
@@ -128,6 +304,8 @@ final class DeviceCoordinator {
             state.lastError = nil
         case .detached:
             state.deviceInfo = nil
+            state.deviceInformation = nil
+            state.deviceSettings = nil
             state.batteryPercent = nil
             state.isCharging = false
             if state.connection != .permissionDenied, state.connection != .busyElsewhere {
@@ -138,8 +316,21 @@ final class DeviceCoordinator {
             state.isCharging = status.isCharging
             state.lastStatusDate = Date()
             state.connection = status.isMouseLinked ? .linked : .dongleOnlyMouseOff
-        case .report:
-            break
+            if status.isMouseLinked, state.deviceSettings == nil, !state.isLoadingSettings {
+                Task { await loadFromDevice() }
+            }
+        case .report(_, let response):
+            switch response {
+            case .buttonEvent(let event) where event.kind == .dpiUp || event.kind == .dpiDown:
+                Task { await refreshDeviceInformation() }
+            case .rfLink(let link):
+                state.connection = link.isLinked ? .linked : .dongleOnlyMouseOff
+                if link.isLinked, state.deviceSettings == nil, !state.isLoadingSettings {
+                    Task { await loadFromDevice() }
+                }
+            default:
+                break
+            }
         case .openFailed(let error):
             switch error {
             case .permissionDenied:

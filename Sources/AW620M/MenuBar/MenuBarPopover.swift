@@ -17,6 +17,10 @@ struct MenuBarPopover: View {
                 busyView
             default:
                 batteryRow
+                if state.isLinked, let settings = state.deviceSettings {
+                    Divider()
+                    quickControls(settings)
+                }
             }
             Divider()
             footer
@@ -78,6 +82,43 @@ struct MenuBarPopover: View {
                 Text(error)
                     .font(.caption2)
                     .foregroundStyle(.red)
+                    .lineLimit(3)
+            }
+        }
+    }
+
+    private func quickControls(_ settings: MouseSettings) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("DPI stage")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Picker("DPI stage", selection: Binding(
+                    get: { settings.dpi.activeIndex },
+                    set: { index in Task { await coordinator.selectDPIStage(index) } }
+                )) {
+                    ForEach(0..<DPIStages.count, id: \.self) { index in
+                        Text("\(settings.dpi.values[index])").tag(index)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .font(.caption2)
+            }
+            HStack {
+                Text("Profile")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Picker("Profile", selection: Binding(
+                    get: { settings.profileIndex },
+                    set: { index in Task { await coordinator.selectProfile(index) } }
+                )) {
+                    ForEach(1...5, id: \.self) { index in
+                        Text("\(index)").tag(index)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
         }
     }

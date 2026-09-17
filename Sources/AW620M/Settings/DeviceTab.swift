@@ -2,32 +2,36 @@ import AW620MKit
 import SwiftUI
 
 struct DeviceTab: View {
-    let state: DeviceState
+    @Bindable var state: DeviceState
     let coordinator: DeviceCoordinator
+    @State private var confirmReset = false
 
     var body: some View {
         Form {
             Section("Device") {
                 LabeledContent("Product", value: state.deviceInfo?.product ?? "—")
-                LabeledContent("Manufacturer", value: state.deviceInfo?.manufacturer ?? "—")
                 LabeledContent("USB ID", value: usbID)
-                LabeledContent("Hardware revision", value: state.deviceInfo?.versionString ?? "—")
                 LabeledContent("Serial", value: state.deviceInfo?.serialNumber ?? "—")
+                LabeledContent("Firmware", value: state.deviceInformation?.firmwareVersion ?? "—")
+                LabeledContent("Mouse RF firmware", value: state.deviceInformation?.rfMouseFirmwareVersion ?? "—")
+                LabeledContent("Dongle RF firmware", value: state.deviceInformation?.rfDongleFirmwareVersion ?? "—")
+                LabeledContent("Active profile", value: state.deviceInformation.map { "\($0.currentProfile)" } ?? "—")
             }
             Section("Connection") {
                 LabeledContent("State", value: state.connectionDescription)
                 LabeledContent("Battery", value: state.batteryPercent.map { "\($0)%\(state.isCharging ? " (charging)" : "")" } ?? "—")
                 LabeledContent("Last status") {
-                    if let date = state.lastStatusDate {
-                        Text(date, style: .time)
-                    } else {
-                        Text("—")
-                    }
+                    if let date = state.lastStatusDate { Text(date, style: .time) } else { Text("—") }
+                }
+                LabeledContent("Last settings sync") {
+                    if let date = state.lastSyncDate { Text(date, style: .time) } else { Text("—") }
                 }
                 HStack {
                     Button("Reconnect") { Task { await coordinator.reconnect() } }
                     Button("Refresh status") { Task { await coordinator.refreshStatus() } }
                         .disabled(!state.isAttached)
+                    Button("Re-read settings") { Task { await coordinator.loadFromDevice() } }
+                        .disabled(!state.isLinked)
                 }
             }
             Section("Permissions") {
@@ -36,6 +40,28 @@ struct DeviceTab: View {
                     Button("Open System Settings") { coordinator.openSystemSettings() }
                     Button("Request access") { coordinator.requestAccess() }
                 }
+            }
+            Section("App") {
+                Toggle("Launch at login", isOn: Binding(
+                    get: { state.launchAtLogin },
+                    set: { coordinator.setLaunchAtLogin($0) }
+                ))
+                if let error = state.launchAtLoginError {
+                    Text(error).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Section("Danger zone") {
+                Button("Reset mouse to factory defaults…", role: .destructive) { confirmReset = true }
+                    .disabled(!state.isLinked)
+                    .confirmationDialog(
+                        "Reset the mouse to factory defaults?",
+                        isPresented: $confirmReset,
+                        titleVisibility: .visible
+                    ) {
+                        Button("Reset", role: .destructive) { Task { await coordinator.factoryReset() } }
+                    } message: {
+                        Text("All onboard profiles, DPI stages, lighting and button assignments on the mouse are erased. Your settings file is kept.")
+                    }
             }
         }
         .formStyle(.grouped)

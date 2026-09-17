@@ -29,11 +29,32 @@ final class DeviceState {
     var isDemo = false
     var lastError: String?
 
+    // MARK: Settings
+
+    /// Firmware versions, active profile and the rest of the `c0 00` block.
+    var deviceInformation: DeviceInformation?
+    /// What the mouse holds, as far as it can be read (lighting comes from the settings file).
+    var deviceSettings: MouseSettings?
+    /// What the user is editing. Written to the mouse on Apply, except write-through actions.
+    var draft: MouseSettings = .factoryDefault
+    var isApplying = false
+    var isLoadingSettings = false
+    var lastSyncDate: Date?
+    var launchAtLogin = false
+    var launchAtLoginError: String?
+
     var isAttached: Bool {
         switch connection {
         case .waitingForStatus, .dongleOnlyMouseOff, .linked: true
         default: false
         }
+    }
+
+    var isLinked: Bool { connection == .linked }
+
+    var isDirty: Bool {
+        guard let deviceSettings else { return false }
+        return !MouseSettings.diff(from: deviceSettings, to: draft).isEmpty
     }
 
     var connectionDescription: String {
