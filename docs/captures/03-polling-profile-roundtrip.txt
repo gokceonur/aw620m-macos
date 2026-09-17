@@ -1,0 +1,10 @@
+# Polling rate round trip without save. Golden: code 0 (1000 Hz), profile 0.
+40 04 01 00 01
+c0 00 04 00 18 25 51 32
+40 04 01 00 00
+c0 00 04 00 18 25 51 32
+# Profile round trip: 0 -> 1 -> 0
+40 03 01 00 01
+c0 00 04 00 18 25 51 32
+40 03 01 00 00
+c0 00 04 00 18 25 51 32

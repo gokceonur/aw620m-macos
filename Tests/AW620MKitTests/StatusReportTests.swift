@@ -5,17 +5,18 @@ import Testing
 @Suite struct StatusReportTests {
     private func report(_ hex: String) -> [UInt8] { Packet(hexString: hex)!.bytes }
 
-    @Test func linkedSixtyPercent() {
-        let status = StatusReport.parse(report("c0 0a 00 00 01 00 00 00 00 00 3c 00 00"))
-        #expect(status?.batteryPercent == 60)
+    @Test func realLinkedReply() {
+        // docs/captures/01-readback-status.jsonl
+        let status = StatusReport.parse(report("c0 0a 09 00 00 46 00 00 e3 01 46 00 00"))
+        #expect(status?.batteryPercent == 70)
         #expect(status?.isMouseLinked == true)
         #expect(status?.isCharging == false)
     }
 
-    @Test func dongleOnlyIsNotLinked() {
-        let status = StatusReport.parse(report("c0 0a 00 00 00 00 00 00 00 00 64 00 00"))
-        #expect(status?.isMouseLinked == false)
-        #expect(status?.batteryPercent == 100)
+    @Test func notLinkedFailureIsNotAStatus() {
+        // docs/captures/01-dongle-only-status.jsonl
+        #expect(StatusReport.parse(report("c0 0a 03 00 ec fa 0d")) == nil)
+        #expect({ if case .ack(0xC0, 0x0A, true, 0x0D) = ResponseParser.parse(report("c0 0a 03 00 ec fa 0d")) { true } else { false } }())
     }
 
     @Test func chargingCodes() {

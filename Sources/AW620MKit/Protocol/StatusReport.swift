@@ -4,7 +4,9 @@ import Foundation
 public struct StatusReport: Sendable, Hashable {
     /// Battery level in percent, 0…100.
     public let batteryPercent: Int
-    /// True when the dongle currently has an RF link to the mouse.
+    /// True when the dongle has an RF link to the mouse. A successful `c0 0a` reply implies it:
+    /// without a link the dongle answers `fa 0d` instead (verified). The decompiled "connected"
+    /// byte at wire[4] stays 0 on a linked mouse, so it is not used.
     public let isMouseLinked: Bool
     public let isCharging: Bool
     public let isQuickCharging: Bool
@@ -31,7 +33,8 @@ public struct StatusReport: Sendable, Hashable {
         self.raw = raw
     }
 
-    /// Parses a `c0 0a` report using the layout of the Windows `GetRFBatteryStatus` reader.
+    /// Parses a `c0 0a` report. Level offset verified on hardware (`01-readback-status.jsonl`);
+    /// charging, critical and endurance offsets come from the Windows `GetRFBatteryStatus` reader.
     /// Returns nil for other reports, short reports, failed replies, or a level above 100.
     public static func parse(_ bytes: [UInt8]) -> StatusReport? {
         typealias O = ProtocolConstants.BatteryOffset
@@ -45,7 +48,7 @@ public struct StatusReport: Sendable, Hashable {
         let charging = bytes[O.charging]
         return StatusReport(
             batteryPercent: level,
-            isMouseLinked: bytes[O.connected] == 1,
+            isMouseLinked: true,
             isCharging: charging == ProtocolConstants.ChargingCode.charging
                 || charging == ProtocolConstants.ChargingCode.quickCharging
                 || charging == ProtocolConstants.ChargingCode.quickCharging2,

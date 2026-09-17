@@ -40,8 +40,9 @@ public extension MouseDevice {
 
     /// Reads everything the device can report: DPI, polling rate, buttons. Lighting cannot be read
     /// back (§8), so `lighting` stays empty.
-    func readSettings() async throws -> MouseSettings {
-        let info = try await readDeviceInformation()
+    func readSettings(information: DeviceInformation? = nil) async throws -> MouseSettings {
+        let info: DeviceInformation
+        if let information { info = information } else { info = try await readDeviceInformation() }
         let map = try await readButtonMap()
         var buttons: [ButtonID: ButtonAction] = [:]
         for button in ButtonID.allCases {
@@ -77,10 +78,13 @@ public extension MouseDevice {
     // MARK: Apply + commit
 
     /// Writes only what changed, then saves each touched area once (§10 "Apply").
-    /// Windows selects profile 1 before every batch; we select `profileIndex` the same way.
-    func apply(_ diff: MouseSettings.Diff, profileIndex: Int = 1) async throws {
+    /// Windows selects profile 1 before every batch; we select `profileIndex`, the active one.
+    func apply(_ diff: MouseSettings.Diff, profileIndex: Int) async throws {
         guard !diff.isEmpty else { return }
-        try await selectProfile(profileIndex)
+        // Profile 0 (a mouse that never met AWCC) cannot be selected; writes go to it directly.
+        if ProtocolConstants.selectableProfiles.contains(profileIndex) {
+            try await selectProfile(profileIndex)
+        }
         if let dpi = diff.dpi {
             try await run(.setDPI(dpi))
         }

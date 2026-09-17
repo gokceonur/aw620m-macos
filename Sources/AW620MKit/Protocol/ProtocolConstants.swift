@@ -64,12 +64,24 @@ public enum ProtocolConstants {
     }
 
     public static let replyFailed: UInt8 = 0xFA
+    /// `[5]` of the echo of an accepted write: `<cmd> <sub> 03 00 ec ac ff`. `verified`.
+    public static let replySucceeded: UInt8 = 0xAC
+    /// Error code for a rejected parameter; seen for `40 03` with profile 0. `verified`.
+    public static let errorInvalidParameter: UInt8 = 0x04
+    /// Profiles the firmware accepts in `40 03`. A mouse that never met AWCC reports profile 0,
+    /// but selecting 0 is rejected with `fa 04` (`03-polling-profile-roundtrip.jsonl`).
+    public static let selectableProfiles = 1...5
 
     // MARK: §4 Status & battery
 
     /// Wire offsets in a `c0 0a` reply or push (Windows `GetRFBatteryStatus`, `inData[n]` → n-1).
+    ///
+    /// Verified reply with the mouse linked: `c0 0a 09 00 00 46 00 00 e3 01 46 00 00` — the level
+    /// (0x46 = 70 %) appears at both `[5]` and `[10]`; `[8…9]` looks like a raw voltage reading.
+    /// `connected` is 0 even when linked, so nothing reads it.
     public enum BatteryOffset {
         public static let connected = 4
+        public static let levelCopy = 5
         public static let critical = 7
         public static let level = 10
         public static let charging = 11

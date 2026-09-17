@@ -29,7 +29,8 @@ public enum ButtonID: UInt8, Sendable, CaseIterable, Codable, Hashable {
     }
 
     /// Buttons the app lets the user reassign. The left button is never remapped (§9).
-    public static let assignable: [ButtonID] = [.right, .wheel, .side1, .side2, .extra1, .extra2, .extra3, .dpiUp, .dpiDown]
+    /// The AW620M has seven buttons; `c0 02` reports IDs 6…8 as absent (verified).
+    public static let assignable: [ButtonID] = [.right, .wheel, .side1, .side2, .dpiUp, .dpiDown]
 }
 
 /// Function codes of the `40 1a` command (`MouseButtonFunction` in AWCC). §9.

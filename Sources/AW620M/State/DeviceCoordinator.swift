@@ -100,7 +100,7 @@ final class DeviceCoordinator {
         do {
             let info = try await device.readDeviceInformation()
             state.deviceInformation = info
-            var settings = try await device.readSettings()
+            var settings = try await device.readSettings(information: info)
             let stored = try? store.load()
             settings.lighting = stored?.lighting ?? MouseSettings.factoryDefault.lighting
             for (button, action) in stored?.buttons ?? [:] where settings.buttons[button] == nil {
@@ -185,7 +185,10 @@ final class DeviceCoordinator {
         state.isApplying = true
         defer { state.isApplying = false }
         do {
-            try await device.apply(diff, profileIndex: max(state.draft.profileIndex, 1))
+            // Write into the profile the mouse is using now. Windows always forces profile 1; a mouse
+            // that never met AWCC runs on profile 0, and forcing 1 would change its look and DPI.
+            let profile = state.deviceInformation?.currentProfile ?? state.draft.profileIndex
+            try await device.apply(diff, profileIndex: profile)
             state.deviceSettings = state.draft
             state.lastSyncDate = Date()
             state.lastError = nil

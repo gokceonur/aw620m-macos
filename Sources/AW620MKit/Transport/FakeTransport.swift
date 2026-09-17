@@ -130,7 +130,8 @@ public actor FakeTransport: HIDTransport {
         var report = [UInt8](repeating: 0, count: Packet.size)
         report[ProtocolConstants.Offset.family] = ProtocolConstants.Family.get
         report[ProtocolConstants.Offset.sub] = ProtocolConstants.Sub.battery
-        report[ProtocolConstants.BatteryOffset.connected] = linked ? 1 : 0
+        report[ProtocolConstants.Offset.length] = 9
+        report[ProtocolConstants.BatteryOffset.levelCopy] = UInt8(clamping: battery)
         report[ProtocolConstants.BatteryOffset.level] = UInt8(clamping: battery)
         report[ProtocolConstants.BatteryOffset.charging] = charging ? ProtocolConstants.ChargingCode.charging : 0
         return report

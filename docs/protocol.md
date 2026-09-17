@@ -67,44 +67,51 @@ Reply / echo (`MouseDevice.commonStatus`):
 - The device answers every command with a report whose `[0]` and `[1]` equal the command's —
   verified. Reads carry their data from `[4]` on and put the payload length in `[2]`
   (`c0 09` → 1, `c0 00` → 0x20); writes echo the command.
-- `[5] == 0xFA` marks a failure; `[6]` is the device's error code — verified. Known code:
-  `0x0D` = the mouse is not linked to the dongle. A failure echo looks like
-  `<cmd> <sub> 03 00 ec fa 0d`. Unknown first bytes (`00 …`, `01 …`) get the same failure echo.
+- `[5] == 0xFA` marks a failure; `[6]` is the device's error code — verified. Known codes:
+  `0x0D` = the mouse is not linked to the dongle, `0x04` = parameter rejected (seen for
+  `40 03` with profile 0). A failure echo looks like `<cmd> <sub> 03 00 ec fa 0d`.
+- An accepted write echoes `<cmd> <sub> 03 00 ec ac ff` — verified (`02-dpi-roundtrip.jsonl`). Unknown first bytes (`00 …`, `01 …`) get the same failure echo.
 - No checksum, sequence number or CRC.
 - Unsolicited notifications use family `0xC0`: `c0 07` button events, `c0 09` link changes,
   `c0 0a` battery (all `decompiled`, `SettingsDevice.getKeyActionCallbackHid`). The AW620M-Battery
-  project observed a `c0 0a` push about every 30 s (`unverified` here). With the mouse off the
+  project observed a `c0 0a` push about every 30 s — verified: one push right after the interface
+  is opened, then every 29.5 s, same layout as the reply (`00-baseline.jsonl`). With the mouse off the
   dongle sends nothing unsolicited (verified, 20 s passive capture `00-baseline-dongle-only.jsonl`).
 
 Windows constants: `MouseDevice.maxRetries = 6`, `batteryCheckTimer = 5` (seconds).
 
 ## 4. Status, battery and RF link
 
-### `c0 0a` battery status — decompiled (`MouseDevice.GetRFBatteryStatus`)
+### `c0 0a` battery status — level verified, flags decompiled (`MouseDevice.GetRFBatteryStatus`)
 
 Request: `c0 0a 00 00 00 00` (length byte 0, two zero payload bytes).
+
+Verified reply with the mouse linked (`01-readback-status.jsonl`):
+`c0 0a 09 00 00 46 00 00 e3 01 46 00 00` — 70 %. The level sits at `[10]` and is mirrored at
+`[5]`, which is why the AW620M-Battery project read it there. `[8…9]` changes by a few counts
+between pushes (`e3 01`, `e5 01`, `e4 01`) and looks like a raw voltage reading. `[4]` stays 0 on
+a linked mouse, so the Windows "connected" test on it means nothing; a successful reply is the
+link proof, because an unlinked dongle answers `fa 0d`. Their "link flag" in `[2]` is the length byte.
 
 Reply / push layout:
 
 | Offset | Meaning |
 |---|---|
-| `[4]` | `1` = mouse linked to dongle |
+| `[4]` | Windows reads it as "connected"; observed 0 while linked — do not use |
+| `[5]` | battery percent (mirror of `[10]`) — verified |
 | `[7]` | `1` = battery critical |
-| `[10]` | battery percent |
+| `[10]` | battery percent — verified |
 | `[11]` | `0` idle, `1` charging, `2` or `3` quick charging |
 | `[12]` | `1` = endurance mode on |
-
-Open question (§14): the AW620M-Battery project reported the level at `[5]` and a link flag in
-`[2]` (`0x09` linked / `0x08` dongle only) for the periodic push. The decompiled reader uses the
-offsets above for both the reply and the push. `hidprobe listen` + `hidprobe status` decide.
 
 An older reader, `MouseDevice.GetBatteryStatus`, sends `c0 0a 00 00 00` (one zero byte) and reads
 the level from `[4]`; the plugin does not call it.
 
 ### `c0 09` RF link — decompiled (`MouseDevice.GetRFConnectionStatus`)
 
-Request: `c0 09 00 00`. Reply and push: `[4] == 0xCC` means the mouse is linked. Verified for the
-not-linked case: reply `c0 09 01 00 dd` (`01-dongle-only-rflink.jsonl`).
+Request: `c0 09 00 00`. Reply and push: `[4] == 0xCC` means the mouse is linked — verified both
+ways: `c0 09 01 00 cc` linked (`01-readback-rflink.jsonl`), `c0 09 01 00 dd` not linked
+(`01-dongle-only-rflink.jsonl`).
 The plugin sends this once at start (`DeviceConnectionDetector` constructor) and reacts to the
 push by refreshing the battery.
 
@@ -136,18 +143,26 @@ Sent at plugin start and after every DPI-button notification.
 
 Verified with the mouse off (`01-dongle-only-info.jsonl`): reply `c0 00 20 00 00 03 00 00 2d 30 …`
 with `[29…32] = 00 03 00 00` — dongle firmware `0.3.0.0` (matches USB `bcdDevice` 0x0300), product
-ID `2d 30`, and zeros for every mouse-side field. Offsets `[4…9]` and `[29…32]` are confirmed; the
-mouse-side fields need the mouse linked.
+ID `2d 30`, and zeros for every mouse-side field.
+
+Verified with the mouse linked (`01-readback-info.jsonl`): profile `[10]`, report rate `[11]`,
+active stage `[13]`, the five stages `[14…23]` (800/1200/1600/2400/3200 as `08 00 0c 00 10 00 18 00
+20 00`), LOD `[24]` = 6, mouse RF firmware `[25…28]` = `0.0.5.3`. Round trips in
+`02-dpi-roundtrip.jsonl` and `03-polling-profile-roundtrip.jsonl` changed exactly these bytes.
 
 ## 6. DPI
 
 - Five stages, values 100…26000 in steps of 100 (`SettingsDevice` rounds to 100; 26000 from
   the settings UI `MouseSettingsUserControl`). Encoding: `DPI / 100` as UInt16 little-endian.
   X and Y are not separate (`DPInXY` keys).
-- Write all stages and the active one — `MouseDevice.SetDpi`, decompiled:
+- Write all stages and the active one — `MouseDevice.SetDpi`, verified by readback
+  (`02-dpi-roundtrip.jsonl`, stage 1 800→900→800 without a save):
   `40 06 0c 00 <active> 01 <s1 lo> <s1 hi> <s2 lo> <s2 hi> <s3 lo> <s3 hi> <s4 lo> <s4 hi> <s5 lo> <s5 hi>`
   Example (800/1600/3200/6400/12800, stage 2 active): `40 06 0c 00 01 01 08 00 10 00 20 00 40 00 80 00`.
-- Change only the active stage — `MouseDevice.SetDpiLevel`, decompiled: `40 06 0c 00 <active> 00`.
+- Change only the active stage — `MouseDevice.SetDpiLevel`, verified by readback:
+  `40 06 0c 00 <active> 00`.
+- Every accepted `40 06` makes the mouse push `c0 07 0a 00 …` with `[12] = 0x42`, then an all-zero
+  `c0 07` (verified). The same push is expected for the physical DPI button.
 - Read: §5 (`c0 00`).
 - Persist: `saveSettings` (§10) after a stage write; the plugin sends it whenever polling, LOD,
   DPI values or modes changed. The active-stage write alone is not followed by a save.
@@ -157,7 +172,9 @@ mouse-side fields need the mouse linked.
 
 ## 7. Polling rate
 
-`40 04 01 00 <code>` — decompiled (`MouseDevice.SetReportRate`, enum `ReportRate`):
+`40 04 01 00 <code>` — write and readback verified for codes 0 and 1
+(`03-polling-profile-roundtrip.jsonl`); measured rates not yet (`hidprobe pollrate`). Codes from
+`MouseDevice.SetReportRate`, enum `ReportRate`:
 
 | Code | Interval | Rate |
 |---|---|---|
@@ -180,6 +197,10 @@ Three zones, each its own subcommand — decompiled (`MouseDevice.SetLogoLEDAnim
 | Scroll wheel | 3 | `0x13` |
 
 `0x10` (`SetLEDAnimation`) exists in the plugin but nothing calls it for this mouse.
+
+All three zone writes are acknowledged with `ac` (`04-lighting-preview.jsonl`: logo red, side
+green, scroll wheel blue, no save). Which physical zone lights in which color: awaiting a look at
+the mouse.
 
 Packet: `40 <zone> 0c 00 <effect> <brightness> <tempo> <r1 g1 b1> <r2 g2 b2> <r3 g3 b3>`
 
@@ -213,7 +234,8 @@ Packet: `40 <zone> 0c 00 <effect> <brightness> <tempo> <r1 g1 b1> <r2 g2 b2> <r3
 | 10 | DPI down |
 | 11 | Fn1 + left |
 
-Which of 6…10 exist physically on the AW620M: `unknown` until the `c0 02` map is read (§14).
+Verified (`01-readback-buttons.jsonl`): the factory map is `ff ff ff ff ff 00 00 00 42 43` —
+buttons 1…5 default, 6…8 absent, 9 = DPI up (66), 10 = DPI down (67). Seven physical buttons.
 
 ### Assign — `40 1a 07 00 <button> <function> 00 <repeat> <keyType> <key1> <key2>` (`MouseDevice.SetButton`)
 
@@ -264,9 +286,13 @@ all zero on release. DPI up/down markers in `[12]`/`[13]` (§6).
 
 ## 10. Onboard profiles and saving
 
-- Select: `40 03 01 00 <profile>` — `MouseDevice.SetCurrentProfileNumber`, profile 0 = default,
-  1…5 (`ProfileNo`). Windows selects profile 1 before every settings batch and every lighting or
-  button write; the app does the same.
+- Select: `40 03 01 00 <profile>` — `MouseDevice.SetCurrentProfileNumber`. Verified: 1 is accepted
+  and shows up in `c0 00` `[10]`; **0 is rejected with `fa 04`** even though a mouse that never
+  met AWCC reports profile 0 (`03-polling-profile-roundtrip.jsonl`). So 0 means "none selected
+  yet" and cannot be returned to. Profiles 0 and 1 held identical DPI, polling, LOD and button
+  maps on the test mouse. Windows selects profile 1 before every batch; the app selects the
+  active profile when it is 1…5 and writes directly when it is 0 (DPI and polling writes on
+  profile 0 were accepted).
 - Save (`MouseDevice.SetDeviceInformation` / `SaveLEDAnimation` / `SaveMacroDataToMemory`):
   `40 60 07 00 <pid lo> <pid hi> <profileFlag> <lightingFlag> <buttonFlag> <slot> <slot>`
   - settings (DPI stages, polling, LOD, modes): `40 60 07 00 2d 30 01 00 00 00 00`
@@ -315,10 +341,15 @@ The tools refuse these unless `--i-know` is given; the app never sends the first
 
 ## 14. Open questions
 
-1. Battery push layout: `[10]` (decompiled) versus `[5]` (AW620M-Battery). Needs `hidprobe listen`.
-2. Which button IDs 6…10 the AW620M reports in `c0 02`, and what the factory map looks like.
+1. Battery push layout — answered: both `[5]` and `[10]`. Charging/critical/endurance bytes still
+   need a capture with the cable plugged in.
+2. Button IDs — answered: 1…5, 9, 10.
 3. Reads are rejected with `fa 0d` while the mouse sleeps (answered). Still open: are `0x40` writes
    rejected the same way?
 4. Whether lighting writes persist across a dongle re-plug without `40 60`.
 5. Error codes in `[6]` after `0xFA`.
 6. Sleep timer command.
+7. Zone-to-color mapping of `04-lighting-preview` and whether the unsaved preview survives a mouse
+   power cycle.
+8. Keyboard-key assignment through a macro slot (needs a button press to confirm).
+9. Measured polling intervals (`hidprobe pollrate` while moving the mouse).

@@ -113,7 +113,7 @@ struct MenuBarPopover: View {
                     get: { settings.profileIndex },
                     set: { index in Task { await coordinator.selectProfile(index) } }
                 )) {
-                    ForEach(1...5, id: \.self) { index in
+                    ForEach(Array(ProtocolConstants.selectableProfiles), id: \.self) { index in
                         Text("\(index)").tag(index)
                     }
                 }

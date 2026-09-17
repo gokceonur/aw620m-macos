@@ -159,7 +159,7 @@ import Testing
         #expect(await device.isMouseLinked == false)
         await transport.clearWrites()
         await #expect(throws: DeviceError.mouseAsleep) {
-            try await device.apply(MouseSettings.Diff(dpi: .factoryDefault, pollingRate: nil, lighting: [:], buttons: [:]))
+            try await device.apply(MouseSettings.Diff(dpi: .factoryDefault, pollingRate: nil, lighting: [:], buttons: [:]), profileIndex: 0)
         }
         #expect(await transport.writes.isEmpty)
         // A status query is still sent; the dongle answers `fa 0d`, which maps to mouseAsleep.
@@ -217,7 +217,7 @@ import Testing
         await transport.clearWrites()
         var diff = MouseSettings.Diff(dpi: .factoryDefault, pollingRate: .hz500, lighting: [.logo: .off], buttons: [:])
         diff.buttons[.side2] = .dpiUp
-        try await device.apply(diff)
+        try await device.apply(diff, profileIndex: 1)
         let subs = await transport.writes.map { [$0[0], $0[1]] }
         #expect(subs == [[0x40, 0x03], [0x40, 0x06], [0x40, 0x04], [0x40, 0x60], [0x40, 0x11], [0x40, 0x60], [0x40, 0x1A], [0x40, 0x60]])
         await device.stop()
@@ -250,6 +250,17 @@ import Testing
         #expect(attached != nil, "expected attached after restart")
         let status = try await device.requestStatus()
         #expect(status.batteryPercent == 50)
+        await device.stop()
+    }
+
+    @Test func applyOnProfileZeroSkipsSelect() async throws {
+        let transport = FakeTransport(rules: [Self.ackRule()])
+        let device = MouseDevice(transport: transport, policy: .test)
+        try await device.start()
+        try await device.waitForAttach(timeout: .seconds(1))
+        try await device.apply(MouseSettings.Diff(dpi: nil, pollingRate: .hz500, lighting: [:], buttons: [:]), profileIndex: 0)
+        let subs = await transport.writes.map { $0[1] }
+        #expect(subs == [0x04, 0x60])
         await device.stop()
     }
 }

@@ -1,0 +1,11 @@
+# DPI round trip without save. Golden state: 800 1200 1600 2400 3200, active stage 5 (index 4).
+c0 00 04 00 18 25 51 32
+# stage 1: 800 -> 900 (inactive stage), active index unchanged
+40 06 0c 00 04 01 09 00 0c 00 10 00 18 00 20 00
+c0 00 04 00 18 25 51 32
+# active stage 5 -> 4 (flag 0: only the index)
+40 06 0c 00 03 00
+c0 00 04 00 18 25 51 32
+# restore: active stage 5, stage 1 back to 800
+40 06 0c 00 04 01 08 00 0c 00 10 00 18 00 20 00
+c0 00 04 00 18 25 51 32
