@@ -43,7 +43,13 @@ status per command: `decompiled` (read from Dell's Windows software), `verified`
 mouse with a capture in `docs/captures/`) or `unknown`. `hidprobe` is the tool used to verify it.
 
 This is an interoperability project for hardware the author owns. Dell's binaries, extracted
-files and decompiled output are not part of this repository.
+files and decompiled output are not part of this repository. Writes to the mouse change its
+onboard memory; the app only sends commands that were verified on the author's mouse, but use it
+at your own risk. This project is not affiliated with Dell or Alienware.
+
+## License
+
+MIT, see `LICENSE`.
 
 ## Layout
 
