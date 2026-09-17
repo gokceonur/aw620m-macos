@@ -29,7 +29,19 @@ final class SettingsWindowController {
         }
         // An accessory app is not active when its menu bar item is clicked; activate first so the
         // window comes to the front and takes keyboard focus.
+        // Called again while the window hides behind other apps, this brings it back to the front.
         NSApp.activate(ignoringOtherApps: true)
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         window?.makeKeyAndOrderFront(nil)
+        // macOS may refuse the activation (cooperative activation). Lifting the window to the
+        // floating level for a moment puts it above every other app's windows anyway; dropping
+        // back to the normal level leaves it in front there.
+        window?.level = .floating
+        window?.orderFrontRegardless()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            self?.window?.level = .normal
+            self?.window?.orderFrontRegardless()
+        }
     }
 }

@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let state: DeviceState
     let coordinator: DeviceCoordinator
     let settings: SettingsWindowController
+    private var showSettingsSignal: DispatchSourceSignal?
 
     override init() {
         let isDemo = CommandLine.arguments.contains("--demo")
@@ -25,6 +26,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--show-settings") {
             settings.show()
         }
+        // `kill -USR1 <pid>` opens the settings window; handy for scripts and for testing focus.
+        signal(SIGUSR1, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.settings.show() }
+        }
+        source.resume()
+        showSettingsSignal = source
     }
 
     func applicationWillTerminate(_ notification: Notification) {
