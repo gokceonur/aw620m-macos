@@ -141,5 +141,12 @@ the key code table. Hardware checks are manual: `docs/verification-checklist.md`
 The app has no UI tests. For a look at the layout without Screen Recording permission, start the
 demo with `AW620M_SNAPSHOT_DIR=<dir>` and send `kill -USR2 <pid>`: `DebugSnapshot` writes
 `settings.png` and `popover.png` there. `--tab buttons` opens the window on a given tab, and the
-demo flag `--press-button 10` reports a press of that button ID three seconds after launch. `FakeTransport.demo()` keeps DPI, polling rate and buttons
-per profile, so switching profiles behaves like a mouse with separate slots.
+demo flag `--press-button 10` reports a press of that button ID three seconds after launch.
+`--type-dpi 1850` types that text into the first DPI field, one character at a time;
+`--then-return` or `--then-tab` commits it afterwards. `FakeTransport.demo()` keeps DPI, polling
+rate and buttons per profile, so switching profiles behaves like a mouse with separate slots.
+
+The DPI field (`DPIField`) holds the typed characters as text and never rewrites them while it has
+the focus. The draft follows the text at once as the nearest valid value
+(`DPIStages.value(fromTypedText:)`), so the slider and Apply react during typing. Return, Tab or a
+click into another field makes the field show the valid value.

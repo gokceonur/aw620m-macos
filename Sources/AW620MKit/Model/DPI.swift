@@ -23,6 +23,17 @@ public struct DPIStages: Sendable, Hashable, Codable {
         return min(max(rounded, range.lowerBound), range.upperBound)
     }
 
+    /// The stage value for text that the user typed, or nil when the text holds no digit.
+    ///
+    /// Only the digits count, so "1.600", "1,600" and "1600 dpi" all give 1600. The result is
+    /// normalized: "1850" gives 1900 and "40000" gives the maximum.
+    public static func value(fromTypedText text: String) -> Int? {
+        // Nine digits always fit into `Int`; a longer number is above the maximum anyway.
+        let digits = String(text.unicodeScalars.filter { ("0"..."9").contains($0) }.prefix(9).map(Character.init))
+        guard let number = Int(digits) else { return nil }
+        return normalize(number)
+    }
+
     public var activeValue: Int { values[activeIndex] }
 
     public static let factoryDefault = DPIStages(values: [800, 1200, 1600, 3200, 6400], activeIndex: 1)

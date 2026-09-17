@@ -25,7 +25,8 @@ swift build                      # library, app and probe tool
 swift test                       # unit tests (no hardware needed)
 swift run AW620M --demo          # the app with a fake mouse, no permission prompt
                                  # (`--show-settings` opens the window, `--tab buttons` picks a tab,
-                                 #  `--select-profile 3` switches, `--press-button 10` fakes a press)
+                                 #  `--select-profile 3` switches, `--press-button 10` fakes a press,
+                                 #  `--type-dpi 1850` types into the first DPI field)
 scripts/run.sh                   # bundle + sign + launch the real app
 swift run hidprobe list          # which HID interfaces macOS sees
 ```

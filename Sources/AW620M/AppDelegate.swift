@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await demoTransport.emit(release)
             }
         }
+        if state.isDemo { DebugTyping.runIfRequested() }
         debugSnapshot = DebugSnapshot { [state, coordinator, settings] in
             AnyView(MenuBarPopover(state: state, coordinator: coordinator, settings: settings))
         }

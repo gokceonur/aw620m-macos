@@ -80,6 +80,8 @@ close any other AW620M tool (a node-hid daemon holds the interface exclusively).
 - [ ] `scripts/run.sh`: menu bar shows the percentage within 2 s; unplug → icon changes within 1 s; plug → recovers without relaunch.
 - [ ] `scripts/reset-tcc.sh` + relaunch: prompt once; deny → explanation view; grant in System Settings → recovers.
 - [ ] DPI tab: the active stage picker moves the pointer speed; a physical DPI button updates it.
+- [ ] DPI tab: type `1850` into a stage field. The field shows `1850` while you type and `1900` after
+      Return or Tab. Apply is enabled before Return.
 - [ ] Lighting tab preview shows live; Apply survives a power cycle.
 - [ ] Buttons tab: back → F13 lands in the test area.
 - [ ] Sleep: with the mouse asleep, Apply shows "move the mouse"; after moving it, Apply succeeds.

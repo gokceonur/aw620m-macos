@@ -82,4 +82,19 @@ import Testing
         #expect(DPIStages.normalize(1249) == 1200)
         #expect(DPIStages.normalize(1250) == 1300)
     }
+
+    /// The DPI field gives every intermediate text to this function while the user types "1850".
+    @Test func dpiFromTypedText() {
+        #expect(DPIStages.value(fromTypedText: "1") == 100)
+        #expect(DPIStages.value(fromTypedText: "18") == 100)
+        #expect(DPIStages.value(fromTypedText: "185") == 200)
+        #expect(DPIStages.value(fromTypedText: "1850") == 1900)
+        #expect(DPIStages.value(fromTypedText: "1600") == 1600)
+        #expect(DPIStages.value(fromTypedText: "1.600") == 1600)
+        #expect(DPIStages.value(fromTypedText: " 1,600 dpi") == 1600)
+        #expect(DPIStages.value(fromTypedText: "40000") == 26000)
+        #expect(DPIStages.value(fromTypedText: "99999999999999999999999") == 26000)
+        #expect(DPIStages.value(fromTypedText: "") == nil)
+        #expect(DPIStages.value(fromTypedText: "abc") == nil)
+    }
 }

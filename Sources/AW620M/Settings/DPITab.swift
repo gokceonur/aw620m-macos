@@ -57,7 +57,7 @@ struct DPITab: View {
             Text("Stage \(index + 1)")
                 .frame(width: 60, alignment: .leading)
             // Logarithmic travel: half of the slider covers 100…1600, where most people work.
-            // The value snaps to the nearest 100; the text field is the precise input.
+            // The slider snaps to the nearest 100, like the text field next to it.
             Slider(
                 value: Binding(
                     get: { DPITab.position(forDPI: state.draft.dpi.values[index]) },
@@ -65,17 +65,10 @@ struct DPITab: View {
                 ),
                 in: 0...1
             )
-            TextField(
-                "DPI",
-                value: Binding(
-                    get: { state.draft.dpi.values[index] },
-                    set: { state.draft.dpi.values[index] = DPIStages.normalize($0) }
-                ),
-                format: .number
-            )
-            .frame(width: 70)
-            .multilineTextAlignment(.trailing)
-            .monospacedDigit()
+            DPIField(value: Binding(
+                get: { state.draft.dpi.values[index] },
+                set: { state.draft.dpi.values[index] = $0 }
+            ))
             if state.draft.dpi.activeIndex == index {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(.tint)
@@ -85,5 +78,47 @@ struct DPITab: View {
                     .foregroundStyle(.quaternary)
             }
         }
+    }
+}
+
+/// Text field for one DPI stage.
+///
+/// The field keeps the characters the user typed and never rewrites them while it has the focus.
+/// A `TextField(value:format:)` rounded and reformatted after every key press, so typing "1850"
+/// ended as 26,000. Here the draft follows the typed text at once, as the nearest valid value, so
+/// the slider and the Apply button react while the user types. Return, Tab or a click into another
+/// field commits: only then the field shows the valid value.
+struct DPIField: View {
+    @Binding var value: Int
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField("DPI", text: $text)
+            .focused($isFocused)
+            .frame(width: 70)
+            .multilineTextAlignment(.trailing)
+            .monospacedDigit()
+            .help("Type a value and press Return. It is rounded to the nearest \(DPIStages.step) between \(DPIStages.range.lowerBound) and \(DPIStages.range.upperBound).")
+            .onAppear { text = String(value) }
+            .onChange(of: text) { _, typed in
+                // Runs for typed text and for text that this view set itself; the second case
+                // parses to the current value and changes nothing.
+                guard let parsed = DPIStages.value(fromTypedText: typed), parsed != value else { return }
+                value = parsed
+            }
+            .onChange(of: value) { _, newValue in
+                // The slider, Revert or a profile switch changed the value. Text that already means
+                // this value stays as the user typed it.
+                if DPIStages.value(fromTypedText: text) != newValue { text = String(newValue) }
+            }
+            .onChange(of: isFocused) { _, focused in
+                if !focused { commit() }
+            }
+            .onSubmit(commit)
+    }
+
+    private func commit() {
+        text = String(value)
     }
 }
