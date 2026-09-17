@@ -192,15 +192,15 @@ Three zones, each its own subcommand — decompiled (`MouseDevice.SetLogoLEDAnim
 
 | Zone | LED index | Subcommand |
 |---|---|---|
-| Logo | 1 | `0x11` |
-| Side strips | 2 | `0x12` |
-| Scroll wheel | 3 | `0x13` |
+| Logo | 1 | `0x11` — verified |
+| Side strip (left side) | 2 | `0x12` — verified |
+| Scroll wheel | 3 | `0x13` — verified |
 
 `0x10` (`SetLEDAnimation`) exists in the plugin but nothing calls it for this mouse.
 
-All three zone writes are acknowledged with `ac` (`04-lighting-preview.jsonl`: logo red, side
-green, scroll wheel blue, no save). Which physical zone lights in which color: awaiting a look at
-the mouse.
+Zone mapping verified by eye (`04-lighting-preview.jsonl`, no save): `40 11` red lit the Alienware
+logo, `40 12` green lit the strip on the left side, `40 13` blue lit the scroll wheel area. Static
+color, brightness 100 and the RGB byte order are confirmed by the same test.
 
 Packet: `40 <zone> 0c 00 <effect> <brightness> <tempo> <r1 g1 b1> <r2 g2 b2> <r3 g3 b3>`
 
@@ -349,7 +349,6 @@ The tools refuse these unless `--i-know` is given; the app never sends the first
 4. Whether lighting writes persist across a dongle re-plug without `40 60`.
 5. Error codes in `[6]` after `0xFA`.
 6. Sleep timer command.
-7. Zone-to-color mapping of `04-lighting-preview` and whether the unsaved preview survives a mouse
-   power cycle.
+7. Whether the unsaved lighting preview survives a mouse power cycle (zone mapping: answered).
 8. Keyboard-key assignment through a macro slot (needs a button press to confirm).
 9. Measured polling intervals (`hidprobe pollrate` while moving the mouse).

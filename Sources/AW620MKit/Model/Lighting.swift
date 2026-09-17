@@ -52,7 +52,7 @@ public enum LightingZone: String, Sendable, CaseIterable, Codable, Hashable {
     public var label: String {
         switch self {
         case .logo: "Logo"
-        case .side: "Side strips"
+        case .side: "Side strip"
         case .scrollWheel: "Scroll wheel"
         }
     }

@@ -1,0 +1,7 @@
+# Forward button (ID 5) -> F13 through macro slot 5, without a save packet.
+# Row: header (2 actions, 12 bytes), press usage 0x68, release + 250 ms.
+40 24 3c 00 02 00 0c 00 00 00 01 00 68 00 00 00 01 00 00 00 fa 00
+# Assign function = slot 5 to button 5
+40 1a 07 00 05 05 00 00 00 00 00
+# Read the map back
+c0 02 00 00 00

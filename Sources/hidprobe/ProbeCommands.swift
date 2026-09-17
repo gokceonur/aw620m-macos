@@ -293,6 +293,50 @@ enum ProbeCommands {
         if let failure { throw failure }
     }
 
+    // MARK: keys
+
+    /// Prints the reports of the mouse's own keyboard interface, to see what a remapped button sends.
+    /// Report ID 1: `01 <modifiers> 00 <usage 1…6>`; report ID 2: consumer control.
+    static func keys(_ options: ProbeOptions) async throws {
+        try ensurePermission()
+        let recorder = Recorder(jsonPath: options.recordPath ?? options.positional.first, hexPath: options.outPath)
+        defer { recorder.close() }
+        let transport = IOKitHIDTransport(matching: DeviceMatching.keyboardInterface(), reportSize: 16)
+        try await transport.start()
+        print("watching the mouse's keyboard interface for \(options.seconds) s… press the remapped button")
+        let events = transport.events
+        let collector = Task { () -> Int in
+            var count = 0
+            var last: [UInt8: [UInt8]] = [:]
+            for await event in events {
+                switch event {
+                case .inputReport(let bytes):
+                    // The interface repeats its idle report about 40 times a second; log changes only.
+                    let id = bytes.first ?? 0
+                    if last[id] == bytes { continue }
+                    if last[id] == nil, bytes.dropFirst().allSatisfy({ $0 == 0 }) { last[id] = bytes; continue }
+                    last[id] = bytes
+                    count += 1
+                    var note = "report id \(bytes.first ?? 0)"
+                    if bytes.first == 1, bytes.count >= 4 {
+                        let usages = bytes[3...].filter { $0 != 0 }.map { HIDKeyboardUsage.name(for: $0) }
+                        note = String(format: "keyboard modifiers=0x%02x keys=%@", bytes[1], usages.isEmpty ? "(none)" : usages.joined(separator: "+"))
+                    }
+                    recorder.log(direction: "in", bytes: bytes, note: note)
+                case .openFailed(_, let error):
+                    print("open failed: \(error)")
+                default:
+                    break
+                }
+            }
+            return count
+        }
+        try await Task.sleep(for: .seconds(options.seconds))
+        await transport.stop()
+        collector.cancel()
+        print("done: \(await collector.value) changed reports")
+    }
+
     // MARK: pollrate
 
     static func pollrate(_ options: ProbeOptions) async throws {

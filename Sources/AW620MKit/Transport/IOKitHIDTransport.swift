@@ -5,10 +5,10 @@ public final class IOKitHIDTransport: HIDTransport, Sendable {
     public let events: AsyncStream<TransportEvent>
     private let context: HIDQueueContext
 
-    public init(matching: [[String: Int]] = DeviceMatching.configurationInterface()) {
+    public init(matching: [[String: Int]] = DeviceMatching.configurationInterface(), reportSize: Int = Packet.size) {
         let (stream, continuation) = AsyncStream<TransportEvent>.makeStream()
         events = stream
-        context = HIDQueueContext(matching: matching, continuation: continuation)
+        context = HIDQueueContext(matching: matching, continuation: continuation, reportSize: reportSize)
     }
 
     public func start() async throws {

@@ -28,6 +28,19 @@ public enum DeviceMatching {
         productIDs.map { pid in [kIOHIDVendorIDKey: vendorID, kIOHIDProductIDKey: pid] }
     }
 
+    /// Matches the keyboard/consumer interface (usage page 1, usage 6) the mouse uses for remapped
+    /// keys and macros (`hidprobe keys`).
+    public static func keyboardInterface() -> [[String: Int]] {
+        productIDs.map { pid in
+            [
+                kIOHIDVendorIDKey: vendorID,
+                kIOHIDProductIDKey: pid,
+                kIOHIDDeviceUsagePageKey: 0x01,
+                kIOHIDDeviceUsageKey: 0x06,
+            ]
+        }
+    }
+
     /// Matches the pointer interface (usage page 1, usage 2) of the mouse or dongle (`hidprobe pollrate`).
     public static func pointerInterface() -> [[String: Int]] {
         productIDs.map { pid in

@@ -14,6 +14,7 @@ hidprobe — AW620M configuration-interface probe (see docs/protocol.md)
   send <hex…> [--wait ms] [--record f]   write one 64-byte packet and print replies
   script <file> [--wait ms] [--record f] one packet per line, `sleep <ms>`, `#` comments
   pollrate [--seconds N]                 measure pointer reports/s (does not touch the config channel)
+  keys [f.jsonl] [--seconds N]           print reports of the mouse's keyboard interface (remap check)
 
   --dry-run   print what would be sent, send nothing
   --i-know    override the guard list for denied (never forbidden) packets
@@ -44,6 +45,8 @@ func parse(_ args: [String]) throws -> (command: String, options: ProbeOptions) 
     return (command, options)
 }
 
+setvbuf(stdout, nil, _IOLBF, 0)
+
 do {
     let (command, options) = try parse(Array(CommandLine.arguments.dropFirst()))
     switch command {
@@ -57,6 +60,7 @@ do {
     case "send": try await ProbeCommands.send(options)
     case "script": try await ProbeCommands.script(options)
     case "pollrate": try await ProbeCommands.pollrate(options)
+    case "keys": try await ProbeCommands.keys(options)
     default: throw ProbeError.usage(usage)
     }
 } catch {
