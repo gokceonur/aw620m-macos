@@ -5,52 +5,52 @@ struct DeviceTab: View {
     @Bindable var state: DeviceState
     let coordinator: DeviceCoordinator
     @State private var confirmReset = false
+    @State private var showsDetails = false
 
     var body: some View {
-        Form {
-            Section("Device") {
-                LabeledContent("Product", value: state.deviceInfo?.product ?? "—")
-                LabeledContent("USB ID", value: usbID)
-                LabeledContent("Serial", value: state.deviceInfo?.serialNumber ?? "—")
-                LabeledContent("Firmware", value: state.deviceInformation?.firmwareVersion ?? "—")
-                LabeledContent("Mouse RF firmware", value: state.deviceInformation?.rfMouseFirmwareVersion ?? "—")
-                LabeledContent("Dongle RF firmware", value: state.deviceInformation?.rfDongleFirmwareVersion ?? "—")
-                LabeledContent("Active profile", value: state.deviceInformation.map { "\(state.activeProfile.displayName) (onboard slot \($0.currentProfile))" } ?? "—")
+        PanelScroll {
+            battery
+            PanelSection("App") {
+                VStack(alignment: .leading, spacing: 10) {
+                    preference("Show DPI and profile changes on screen", \.showsOverlay)
+                    preference("Warn when the battery falls to 20% and 10%", \.warnsAboutLowBattery)
+                    Toggle("Launch at login", isOn: Binding(
+                        get: { state.launchAtLogin },
+                        set: { coordinator.setLaunchAtLogin($0) }
+                    ))
+                    if let error = state.launchAtLoginError { PanelNote(error) }
+                }
+                .toggleStyle(PanelToggleStyle())
             }
-            Section("Connection") {
-                LabeledContent("State", value: state.connectionDescription)
-                LabeledContent("Battery", value: state.batteryPercent.map { "\($0)%\(state.isCharging ? " (charging)" : "")" } ?? "—")
-                LabeledContent("Last status") {
-                    if let date = state.lastStatusDate { Text(date, style: .time) } else { Text("—") }
-                }
-                LabeledContent("Last settings sync") {
-                    if let date = state.lastSyncDate { Text(date, style: .time) } else { Text("—") }
-                }
+            PanelSection("Connection") {
+                rows([
+                    ("State", state.connectionDescription),
+                    ("Input Monitoring", permissionText),
+                    ("Last sync", state.lastSyncDate?.formatted(date: .omitted, time: .shortened) ?? "—"),
+                ])
                 HStack {
                     Button("Reconnect") { Task { await coordinator.reconnect() } }
-                    Button("Refresh status") { Task { await coordinator.refreshStatus() } }
-                        .disabled(!state.isAttached)
-                    Button("Re-read settings") { Task { await coordinator.loadFromDevice() } }
+                    Button("Read again") { Task { await coordinator.refreshStatus(); await coordinator.loadFromDevice() } }
                         .disabled(!state.isLinked)
+                        .help("Reads the battery and the settings from the mouse")
+                    if !state.isDemo, state.permission != .granted {
+                        Button("Open System Settings") { coordinator.openSystemSettings() }
+                    }
                 }
             }
-            Section("Permissions") {
-                LabeledContent("Input Monitoring", value: permissionText)
-                HStack {
-                    Button("Open System Settings") { coordinator.openSystemSettings() }
-                    Button("Request access") { coordinator.requestAccess() }
-                }
+            DisclosureGroup("Details", isExpanded: $showsDetails) {
+                rows([
+                    ("Product", state.deviceInfo?.product ?? "—"),
+                    ("USB ID", usbID),
+                    ("Serial", state.deviceInfo?.serialNumber ?? "—"),
+                    ("Firmware", state.deviceInformation?.firmwareVersion ?? "—"),
+                    ("Mouse RF firmware", state.deviceInformation?.rfMouseFirmwareVersion ?? "—"),
+                    ("Dongle RF firmware", state.deviceInformation?.rfDongleFirmwareVersion ?? "—"),
+                    ("Onboard slot", state.deviceInformation.map { "\($0.currentProfile)" } ?? "—"),
+                ])
+                .padding(.top, 8)
             }
-            Section("App") {
-                Toggle("Launch at login", isOn: Binding(
-                    get: { state.launchAtLogin },
-                    set: { coordinator.setLaunchAtLogin($0) }
-                ))
-                if let error = state.launchAtLoginError {
-                    Text(error).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Section("Danger zone") {
+            VStack(alignment: .leading, spacing: 6) {
                 Button("Reset mouse to factory defaults…", role: .destructive) { confirmReset = true }
                     .disabled(!state.isLinked)
                     .confirmationDialog(
@@ -64,7 +64,41 @@ struct DeviceTab: View {
                     }
             }
         }
-        .formStyle(.grouped)
+    }
+
+    private var battery: some View {
+        PanelSection("Battery") {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(state.batteryPercent.map { "\($0)%" } ?? "—")
+                    .font(.system(size: 38, weight: .semibold).monospacedDigit())
+                Text(state.batteryForecast)
+                    .foregroundStyle(.secondary)
+            }
+            if state.batteryHistory.samples.count > 1 {
+                BatteryChart(history: state.batteryHistory)
+            }
+            if state.isDemo { PanelNote("Sample data of the demo.") }
+        }
+    }
+
+    private func preference(_ title: String, _ keyPath: WritableKeyPath<AppPreferences, Bool>) -> some View {
+        Toggle(title, isOn: Binding(
+            get: { state.preferences[keyPath: keyPath] },
+            set: { value in coordinator.updatePreferences { $0[keyPath: keyPath] = value } }
+        ))
+    }
+
+    private func rows(_ rows: [(String, String)]) -> some View {
+        VStack(spacing: 7) {
+            ForEach(rows, id: \.0) { title, value in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(title).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
+                }
+            }
+        }
+        .font(.callout)
     }
 
     private var usbID: String {
@@ -73,11 +107,11 @@ struct DeviceTab: View {
     }
 
     private var permissionText: String {
-        if state.isDemo { return "not needed (demo)" }
+        if state.isDemo { return "Not needed in the demo" }
         switch state.permission {
-        case .granted: return "granted"
-        case .denied: return "denied"
-        case .unknown: return "not asked yet"
+        case .granted: return "Allowed"
+        case .denied: return "Not allowed"
+        case .unknown: return "Not asked yet"
         }
     }
 }

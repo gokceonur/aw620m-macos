@@ -3,21 +3,27 @@ import AW620MKit
 import SwiftUI
 
 /// A control that records the next key press as a HID usage plus modifiers.
-/// Click to focus, press a key, Escape cancels. Uses a local event monitor, which needs no extra permission.
+/// Click it (or focus it and press Space), then press a key; Escape cancels. Uses a local event
+/// monitor, which needs no extra permission.
 struct KeyCaptureField: NSViewRepresentable {
     let key: KeyboardKey
     let onCapture: (KeyboardKey) -> Void
+    @Environment(\.lightAccent) private var accent
 
     func makeNSView(context: Context) -> KeyCaptureView {
         let view = KeyCaptureView()
-        view.onCapture = onCapture
-        view.key = key
+        update(view)
         return view
     }
 
     func updateNSView(_ nsView: KeyCaptureView, context: Context) {
-        nsView.key = key
-        nsView.onCapture = onCapture
+        update(nsView)
+    }
+
+    private func update(_ view: KeyCaptureView) {
+        view.accent = NSColor(Color(accent))
+        view.key = key
+        view.onCapture = onCapture
     }
 }
 
@@ -25,16 +31,16 @@ struct KeyCaptureField: NSViewRepresentable {
 final class KeyCaptureView: NSView {
     var onCapture: ((KeyboardKey) -> Void)?
     var key = KeyboardKey(usage: 0) { didSet { refreshLabel() } }
+    var accent = NSColor.controlAccentColor { didSet { refreshLabel(); needsDisplay = true } }
     private let label = NSTextField(labelWithString: "")
     private var monitor: Any?
     private var isCapturing = false { didSet { refreshLabel(); needsDisplay = true } }
+    private static let cornerRadius: CGFloat = 9
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        wantsLayer = true
-        layer?.cornerRadius = 5
         label.alignment = .center
-        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        label.font = .preferredFont(forTextStyle: .callout)
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         NSLayoutConstraint.activate([
@@ -42,19 +48,26 @@ final class KeyCaptureView: NSView {
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
             label.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 4),
         ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
         refreshLabel()
     }
 
     required init?(coder: NSCoder) { nil }
 
     override var acceptsFirstResponder: Bool { true }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() {
+        NSBezierPath(roundedRect: bounds, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius).fill()
+    }
 
     override func draw(_ dirtyRect: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
-        (isCapturing ? NSColor.controlAccentColor.withAlphaComponent(0.15) : NSColor.controlBackgroundColor).setFill()
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
+        (isCapturing ? accent.withAlphaComponent(0.2) : NSColor.labelColor.withAlphaComponent(0.055)).setFill()
         path.fill()
-        (isCapturing ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
-        path.lineWidth = isCapturing ? 2 : 1
+        guard isCapturing else { return }
+        accent.setStroke()
+        path.lineWidth = 1.5
         path.stroke()
     }
 
@@ -63,7 +76,18 @@ final class KeyCaptureView: NSView {
         startCapturing()
     }
 
-    override func becomeFirstResponder() -> Bool {
+    /// Focus alone does not record: the window gives the focus to this view when it opens, and the
+    /// next key press would become the assignment of a button.
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 0x31 { // Space
+            startCapturing()
+        } else {
+            super.keyDown(with: event)
+        }
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        window?.makeFirstResponder(self)
         startCapturing()
         return true
     }
@@ -71,6 +95,11 @@ final class KeyCaptureView: NSView {
     override func resignFirstResponder() -> Bool {
         stopCapturing()
         return true
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { stopCapturing() }
     }
 
     private func startCapturing() {
@@ -108,7 +137,8 @@ final class KeyCaptureView: NSView {
     }
 
     private func refreshLabel() {
-        label.stringValue = isCapturing ? "Press a key…" : (key.usage == 0 ? "Click to set" : HIDKeyboardUsage.describe(key))
-        label.textColor = isCapturing ? .controlAccentColor : .labelColor
+        label.stringValue = isCapturing ? "Press a key, or Escape to cancel" : (key.usage == 0 ? "Record a key or shortcut" : HIDKeyboardUsage.describe(key))
+        label.textColor = isCapturing ? accent : .labelColor
+        setAccessibilityLabel("Keyboard key: \(label.stringValue)")
     }
 }

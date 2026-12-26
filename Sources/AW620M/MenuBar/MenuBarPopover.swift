@@ -6,84 +6,98 @@ struct MenuBarPopover: View {
     let state: DeviceState
     let coordinator: DeviceCoordinator
     let settings: SettingsWindowController
+    @State private var isVisible = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    static let width: CGFloat = 312
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header
-            Divider()
-            switch state.connection {
-            case .permissionDenied:
-                PermissionExplanationView(state: state, coordinator: coordinator)
-            case .busyElsewhere:
-                busyView
-            default:
-                batteryRow
-                Divider()
-                ProfileList(state: state, coordinator: coordinator)
+        VStack(spacing: 0) {
+            hero
+            Group {
+                switch state.connection {
+                case .permissionDenied:
+                    PermissionExplanationView(state: state, coordinator: coordinator)
+                        .padding(14)
+                case .busyElsewhere:
+                    busyView
+                        .padding(14)
+                default:
+                    ProfileList(state: state, coordinator: coordinator)
+                        .padding(8)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let error = state.lastError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .lineLimit(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
             }
             Divider()
             footer
         }
-        .padding(12)
-        .frame(width: 300)
+        .frame(width: Self.width)
+        .tint(Color(state.accent(on: Theme.panel(colorScheme))))
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
     }
 
-    private var header: some View {
-        HStack {
-            Text("Alienware AW620M")
-                .font(.headline)
-            Spacer()
-            if state.isDemo {
-                Text("demo")
-                    .font(.caption2)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.quaternary, in: Capsule())
-            }
-        }
-    }
-
-    private var batteryRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: BatterySymbol.name(percent: state.batteryPercent, charging: state.isCharging))
-                    .font(.title2)
-                    .foregroundStyle(state.isAttached ? .primary : .secondary)
-                VStack(alignment: .leading, spacing: 2) {
+    /// The mouse in its current light, with the facts one opens the menu for.
+    private var hero: some View {
+        HStack(spacing: 4) {
+            MouseArtwork(
+                lighting: state.isLinked ? state.draft.lighting : [:],
+                finish: state.finish,
+                isAnimating: isVisible,
+                inset: CGSize(width: 26, height: 12)
+            )
+            .frame(width: 126, height: 138)
+            .opacity(state.isLinked ? 1 : 0.7)
+            VStack(alignment: .leading, spacing: 2) {
+                if state.isLinked {
+                    Text(state.activeProfile.displayName)
+                        .font(.title3.weight(.semibold))
+                        .lineLimit(1)
+                    Text(verbatim: "\(state.draft.dpi.activeValue) DPI · \(state.draft.pollingRate.label)")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
                     if let percent = state.batteryPercent {
-                        Text("\(percent)%\(state.isCharging ? " · charging" : "")")
-                            .font(.title3.monospacedDigit())
-                    } else {
-                        Text("—")
-                            .font(.title3)
+                        HStack(spacing: 6) {
+                            Image(systemName: BatterySymbol.name(percent: percent, charging: state.isCharging))
+                            Text("\(percent)%").monospacedDigit().fontWeight(.medium)
+                        }
+                        .foregroundStyle(percent <= 10 && !state.isCharging ? .red : .primary)
+                        .padding(.top, 10)
+                        Text(state.batteryForecast)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                } else {
+                    Text("AW620M").font(.title3.weight(.semibold))
                     Text(state.connectionDescription)
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
-                Button {
-                    Task { await coordinator.refreshStatus() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless)
-                .disabled(!state.isAttached)
-                .help("Request a status report now")
             }
-            if let date = state.lastStatusDate {
-                Text("Updated \(date, style: .relative) ago")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.trailing, 14)
+        }
+        .overlay(alignment: .topTrailing) {
+            if state.isDemo {
+                Text("Demo")
                     .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-            if let error = state.lastError {
-                Text(error)
-                    .font(.caption2)
-                    .foregroundStyle(.red)
-                    .lineLimit(3)
+                    .foregroundStyle(.secondary)
+                    .padding(10)
             }
         }
+        .background(Color(Theme.stage))
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .combine)
     }
 
     private var busyView: some View {
@@ -93,6 +107,7 @@ struct MenuBarPopover: View {
             Text("Another process holds the AW620M configuration interface. Quit other AW620M tools (a node-hid daemon opens it exclusively) and reconnect.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             Button("Reconnect") {
                 Task { await coordinator.reconnect() }
             }
@@ -101,17 +116,27 @@ struct MenuBarPopover: View {
 
     private var footer: some View {
         HStack {
-            Button("Settings…") {
-                settings.show()
-            }
+            Button("Settings…") { settings.show() }
+                .keyboardShortcut(",")
             Spacer()
-            Button("Quit") {
-                NSApp.terminate(nil)
+            if let rule = state.automation.activeRule {
+                Label(rule.appName, systemImage: "app.connected.to.app.below.fill")
+                    .labelStyle(.titleAndIcon)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .help("This profile is active because \(rule.appName) is in front")
+                Spacer()
             }
-            .keyboardShortcut("q")
+            Button("Quit") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
         }
-        .buttonStyle(.link)
+        .buttonStyle(.borderless)
+        // Not in the accent: with a red light, "Quit" would look like a warning.
+        .foregroundStyle(.primary)
         .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
     }
 }
 
@@ -125,11 +150,7 @@ struct ProfileList: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Profiles")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.bottom, 2)
+        VStack(alignment: .leading, spacing: 1) {
             ForEach(state.library.profiles) { profile in
                 ProfileRow(
                     profile: profile,
@@ -157,14 +178,14 @@ private struct ProfileRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 ProfileSwatch(lighting: settings.lighting)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(profile.displayName)
                         .font(.callout.weight(isActive ? .semibold : .regular))
                         .lineLimit(1)
                     Text(profile.summary(showing: settings))
-                        .font(.caption2)
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
@@ -173,24 +194,22 @@ private struct ProfileRow: View {
                 } else if isActive {
                     Image(systemName: "checkmark")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(.tint)
                 } else {
                     Text("⌘\(profile.slot)")
-                        .font(.caption2.monospacedDigit())
+                        .font(.caption.monospacedDigit())
                         .foregroundStyle(.tertiary)
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.vertical, 6)
             .contentShape(Rectangle())
             .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(isActive ? AnyShapeStyle(.tint.opacity(0.15)) : AnyShapeStyle(.quaternary.opacity(isHovered && isEnabled ? 1 : 0)))
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(.primary.opacity(isActive ? 0.1 : isHovered && isEnabled ? 0.06 : 0))
             )
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .opacity(isEnabled || isActive ? 1 : 0.55)
         .accessibilityLabel("\(profile.displayName)\(isActive ? ", active" : "")")
     }
 }

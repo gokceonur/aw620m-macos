@@ -6,7 +6,7 @@ import SwiftUI
 ///
 /// Enabled only when the environment variable `AW620M_SNAPSHOT_DIR` names a directory. Then
 /// `kill -USR2 <pid>` writes `settings.png` (the settings window, if it is open) and `popover.png`
-/// (the menu bar popover, hosted in a window that is never shown).
+/// (the menu bar popover, hosted in a window of its own).
 @MainActor
 final class DebugSnapshot {
     private let directory: URL
@@ -36,7 +36,11 @@ final class DebugSnapshot {
             let hosting = NSHostingController(rootView: popover())
             let window = NSWindow(contentViewController: hosting)
             window.styleMask = [.borderless]
-            window.setFrameOrigin(NSPoint(x: -4000, y: -4000))
+            window.title = "AW620M Popover"
+            window.backgroundColor = .windowBackgroundColor
+            // On screen: macOS keeps no picture of a window that is outside of every display.
+            window.setFrameOrigin(NSPoint(x: 40, y: 120))
+            window.orderFrontRegardless()
             popoverWindow = window
         }
         popoverWindow?.layoutIfNeeded()

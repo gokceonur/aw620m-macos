@@ -9,6 +9,8 @@
 #                                + certificate). The first run shows a keychain dialog for codesign:
 #                                answer "Always Allow" or the script blocks until you do.
 #   AW620M_SIGN_IDENTITY=<name>  a specific identity.
+#
+# The icon comes from App/AppIcon.icns; scripts/make-icon.sh draws it again.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -16,7 +18,8 @@ CONFIG="${AW620M_BUILD_CONFIG:-release}"
 swift build -c "$CONFIG" --product AW620M
 BIN="$(swift build -c "$CONFIG" --show-bin-path)/AW620M"
 
-APP="build/AW620M.app"
+# AW620M_APP_DIR builds somewhere else, for example while the app in build/ is running.
+APP="${AW620M_APP_DIR:-build}/AW620M.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/AW620M"

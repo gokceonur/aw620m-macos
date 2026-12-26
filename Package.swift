@@ -28,5 +28,9 @@ let package = Package(
             dependencies: ["AW620MKit"],
             resources: [.copy("Fixtures")]
         ),
+        .testTarget(
+            name: "AW620MTests",
+            dependencies: ["AW620M", "AW620MKit"]
+        ),
     ]
 )

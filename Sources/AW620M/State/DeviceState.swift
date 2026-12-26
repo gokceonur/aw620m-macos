@@ -28,6 +28,8 @@ final class DeviceState {
     var permission: InputMonitoringPermission.Status = .unknown
     var isDemo = false
     var lastError: String?
+    /// A button that the mouse reports as held down, to light it up in the drawing.
+    var pressedButton: ButtonID?
 
     // MARK: Settings
 
@@ -46,6 +48,16 @@ final class DeviceState {
     var lastSyncDate: Date?
     var launchAtLogin = false
     var launchAtLoginError: String?
+
+    // MARK: App
+
+    var preferences = AppPreferences()
+    var batteryHistory = BatteryHistory()
+    /// Which rule holds the mouse right now, and the profile to come back to.
+    var automation = ProfileAutomation()
+    /// The profile that the automation wants but could not select yet, because the mouse sleeps or
+    /// the user has edits that are not applied.
+    var pendingAutomationSlot: Int?
 
     var isAttached: Bool {
         switch connection {
@@ -72,6 +84,33 @@ final class DeviceState {
     /// True when the user changed something that Apply did not write yet. Unlike `isDirty`, this
     /// stays false for a profile whose lighting was never written, where `isDirty` is always true.
     var hasUnappliedEdits: Bool { draft != library.active.settings }
+
+    /// True while there is something for Apply to do, now or as soon as the mouse is back.
+    var needsApply: Bool { isDirty || hasUnappliedEdits }
+
+    /// What the battery history says about the time that is left.
+    var batteryForecast: String {
+        if isCharging { return "Charging" }
+        guard batteryPercent != nil else { return isAttached ? "Mouse off or asleep" : "Not connected" }
+        return batteryHistory.timeRemaining().map(BatteryHistory.describe) ?? "Learning how long it lasts"
+    }
+
+    /// What Apply is going to write, for example "DPI and 2 buttons changed".
+    var editSummary: String {
+        guard hasUnappliedEdits else { return "This look is not on the mouse yet" }
+        let diff = MouseSettings.diff(from: library.active.settings, to: draft)
+        var parts: [String] = []
+        if diff.dpi != nil { parts.append("DPI") }
+        if diff.pollingRate != nil { parts.append("polling rate") }
+        if !diff.lighting.isEmpty { parts.append("lighting") }
+        if !diff.buttons.isEmpty { parts.append(diff.buttons.count == 1 ? "1 button" : "\(diff.buttons.count) buttons") }
+        guard let first = parts.first else { return "Changes to apply" }
+        parts[0] = first.prefix(1).uppercased() + first.dropFirst()
+        return parts.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) + " changed"
+    }
+
+    /// The shell color that the mouse reports, for the drawing of it.
+    var finish: MouseFinish { MouseFinish(skuColor: deviceInformation?.skuColor) }
 
     var connectionDescription: String {
         switch connection {
