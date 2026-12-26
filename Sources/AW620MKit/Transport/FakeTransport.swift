@@ -115,6 +115,27 @@ public actor FakeTransport: HIDTransport {
         continuation.yield(.inputReport(report))
     }
 
+    /// Reports that the mouse lost its link, and keeps saying so when it is asked.
+    public func fallAsleep() {
+        rules.insert(Rule(
+            "asleep",
+            matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.rfLink },
+            replies: { _ in [FakeTransport.rfLinkReport(linked: false)] }
+        ), at: 0)
+        emit(FakeTransport.rfLinkReport(linked: false))
+    }
+
+    /// Changes the active stage in the memory of the demo mouse, then reports it like the DPI button.
+    public func pressDPIButton(movingTo stage: UInt8) async {
+        for step in Command.setActiveDPIStage(stage).steps {
+            for index in rules.indices where rules[index].matches(step.packet) { _ = rules[index].replies(step.packet) }
+        }
+        var push = Packet(prefix: [ProtocolConstants.Family.get, ProtocolConstants.Sub.buttonEvent, 0x0A, 0x00]).bytes
+        emit({ push[12] = 0x42; return push }())
+        push[12] = 0
+        emit(push)
+    }
+
     public func addRule(_ rule: Rule) {
         rules.append(rule)
     }

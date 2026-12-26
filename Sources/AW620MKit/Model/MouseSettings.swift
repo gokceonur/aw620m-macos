@@ -59,6 +59,22 @@ public struct MouseSettings: Sendable, Hashable, Codable {
         return copy
     }
 
+    /// The edits that lead from `base` to `self`, carried over onto `newBase`.
+    ///
+    /// The draft of the user is based on what the app knew about the mouse. When the mouse was read
+    /// again, values that the user did not touch follow the mouse and edited values stay edited.
+    public func rebased(from base: MouseSettings, onto newBase: MouseSettings) -> MouseSettings {
+        var result = newBase
+        for stage in dpi.values.indices where dpi.values[stage] != base.dpi.values[stage] {
+            result.dpi.values[stage] = dpi.values[stage]
+        }
+        if dpi.activeIndex != base.dpi.activeIndex { result.dpi.activeIndex = dpi.activeIndex }
+        if pollingRate != base.pollingRate { result.pollingRate = pollingRate }
+        for (zone, setting) in lighting where setting != base.lighting[zone] { result.lighting[zone] = setting }
+        for (button, action) in buttons where action != base.buttons[button] { result.buttons[button] = action }
+        return result
+    }
+
     public static func diff(from old: MouseSettings, to new: MouseSettings) -> Diff {
         Diff(
             dpi: old.dpi == new.dpi ? nil : new.dpi,

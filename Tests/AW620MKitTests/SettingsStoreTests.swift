@@ -69,3 +69,32 @@ import Testing
         }
     }
 }
+
+@Suite struct RebaseTests {
+    @Test func untouchedValuesFollowTheMouseAndEditsStay() {
+        let base = MouseSettings.factoryDefault
+        var draft = base
+        draft.dpi.values[2] = 5000
+        draft.lighting[.side] = .off
+        draft.buttons[.wheel] = .sniper
+        var fresh = base
+        fresh.dpi.values[0] = 400
+        fresh.dpi.values[2] = 1700
+        fresh.dpi.activeIndex = 4
+        fresh.pollingRate = .hz250
+        fresh.buttons[.side1] = .dpiUp
+        let result = draft.rebased(from: base, onto: fresh)
+        #expect(result.dpi.values == [400, base.dpi.values[1], 5000, base.dpi.values[3], base.dpi.values[4]])
+        #expect(result.dpi.activeIndex == 4)
+        #expect(result.pollingRate == .hz250)
+        #expect(result.lighting[.side] == .off)
+        #expect(result.lighting[.logo] == base.lighting[.logo])
+        #expect(result.buttons == [.wheel: .sniper, .side1: .dpiUp])
+    }
+
+    @Test func withoutEditsTheResultIsTheMouse() {
+        var fresh = MouseSettings.factoryDefault
+        fresh.dpi.values[1] = 2000
+        #expect(MouseSettings.factoryDefault.rebased(from: .factoryDefault, onto: fresh) == fresh)
+    }
+}
