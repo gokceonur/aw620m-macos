@@ -16,7 +16,8 @@ Kit / Protocol                     Packet · Command (byte layouts) · ProtocolC
 Kit / Transport                    HIDTransport protocol · IOKitHIDTransport (HIDQueueContext) ·
                                    FakeTransport (tests, --demo) · HIDEnumerator
 Kit / Model, Persistence           DPIStages, PollingRate, LightingSetting, ButtonAction,
-                                   MouseSettings (+Diff) · SettingsStore (JSON)
+                                   MouseSettings (+Diff, rebased) · ProfileAutomation ·
+                                   BatteryHistory · LightingAnimation · SettingsStore, JSONFile
 ```
 
 Byte-level knowledge lives only in `Command.steps(productID:)` and `ProtocolConstants`; every
@@ -66,6 +67,65 @@ the app sends the save on Apply as Windows does. Lighting previews are therefore
 Revert writes the previous look back. On connect the mouse is read (`c0 00`, `c0 02`) and wins for what it can
 report; lighting and keyboard assignments, which it cannot report, come from
 `~/Library/Application Support/AW620M/settings.json`.
+
+The draft survives a mouse that goes away. When the mouse sleeps, `deviceSettings` becomes nil and the
+draft stays. When it is back, `loadFromDevice` reads it and `MouseSettings.rebased(from:onto:)` merges
+three ways: edited values stay edited, untouched values follow the mouse. Light that was edited during
+that time is written then (`showDraftLighting`), because the mouse still shows the old one.
+
+## Settings window
+
+The window has two halves that share an `EditorSelection` (tab, light zone, button):
+
+- `MouseStage` draws the mouse on a dark stage. `MouseGeometry` holds the outlines in a design space
+  of 620 × 1000 units, drawn by hand after photos. `MouseArtwork` paints the shell once and the light
+  on every frame, at most 30 per second. The labels, the click targets and the light use the same
+  transform. The lit window on the palm rest is a plain egg shape on purpose: the maker's logo is a
+  trademark.
+- The panel on the right holds the controls of one tab and, while there is something to apply, the
+  Apply bar.
+
+The app has no color of its own. Its accent is the light of the active profile, moved toward white or
+black until it has a contrast of 3:1 with the background (`RGB.readable(on:)`).
+
+The light stands still while the window is covered or closed (`windowDidChangeOcclusionState`).
+`LightingAnimation` computes the effects. Names, colors and the three speeds come from the protocol;
+the curves and the periods are guesses.
+
+In the Buttons tab a local event monitor selects the button that the user presses. It sees only events
+of the app's own windows and needs no permission.
+
+## Profiles by app
+
+`AppWatcher` reports the app in front (`NSWorkspace`, no permission). `ProfileAutomation` is a plain
+value that decides the slot, so every sequence is covered by tests:
+
+- An app with a rule gets its profile; the profile before it is remembered and comes back later.
+- A profile that the user picks, in the app or with a mouse button, wins and becomes the one to come
+  back to.
+
+`DeviceCoordinator.carryOutAutomation` does the switch. A profile that cannot be selected now stays in
+`pendingAutomationSlot`: the mouse sleeps, another operation runs, or the user has edits that are not
+applied. It tries again after the next read, Apply, Revert or status report.
+
+An app must stay in front for 700 ms, so that ⌘Tab through several apps writes nothing. Each switch
+sends one select, two reads and three light zones. Zone writes persist (see "Sync policy"), so they
+may touch flash memory. This is the reason for the delay.
+
+Rules and other choices about the app are in `preferences.json`, next to `settings.json`.
+
+## Battery
+
+Status reports arrive every 30 s. `BatteryHistory` keeps a sample when the level or the charging state
+changed, or after an hour, for 30 days (`battery.json`). The estimate divides the drop since the last
+charge by the time it took, idle time included. It needs a drop of three points over two hours. The
+level wavers by a point or two, so the warning compares with the lowest level since the last charge.
+
+## Overlay
+
+`OverlayController` shows a DPI stage or a profile that changed outside of the app's windows, and the
+battery warning. The panel never takes the focus, ignores the pointer and joins full-screen spaces.
+A stage that the user picks in the app shows nothing.
 
 ## Profiles
 
@@ -119,7 +179,7 @@ Most actions are one function code of the mouse (`ButtonAction.commands`). Three
   library, because the mouse can be ahead of the app. It works only while the app runs.
   `DeviceSnapshot.merged` reads "disabled" on the mouse as the stored app-side action.
 
-The popover lists the profiles only. The active DPI stage is changed in the DPI tab or with the
+The popover shows the mouse, the battery and the profiles. The active DPI stage is changed in the DPI tab or with the
 DPI buttons of the mouse.
 
 ## Permissions
@@ -138,15 +198,22 @@ gate, rejected echo, apply order, profile activation against the demo mouse), th
 (slots, macro slot numbering, schema 1 migration), settings persistence, Codable round-trips and
 the key code table. Hardware checks are manual: `docs/verification-checklist.md`.
 
-The app has no UI tests. For a look at the layout without Screen Recording permission, start the
-demo with `AW620M_SNAPSHOT_DIR=<dir>` and send `kill -USR2 <pid>`: `DebugSnapshot` writes
-`settings.png` and `popover.png` there. `--tab buttons` opens the window on a given tab, and the
-demo flag `--press-button 10` reports a press of that button ID three seconds after launch.
-`--type-dpi 1850` types that text into the first DPI field, one character at a time;
-`--then-return` or `--then-tab` commits it afterwards. `FakeTransport.demo()` keeps DPI, polling
-rate and buttons per profile, so switching profiles behaves like a mouse with separate slots.
+`Tests/AW620MTests` runs the real `DeviceCoordinator` against the demo mouse: edits while the mouse
+sleeps or during Apply, profiles by app, the overlay and the battery warning.
+
+The app has no UI tests. Scripts can look at the demo instead. `DemoScript` lists the options that make
+it act on its own (`--select-profile 3`, `--press-dpi 4`, `--sleep`, …). Three more help with pictures:
+
+- `--no-activate` opens the settings window without taking the keyboard focus.
+- `AW620M_DEMO_STORE=<dir>` reads and writes the demo's files there, for prepared profiles.
+- `AW620M_SNAPSHOT_DIR=<dir>` and `kill -USR2 <pid>` write `settings.png` and `popover.png`
+  (`DebugSnapshot`); this needs no Screen Recording permission.
+
+`FakeTransport.demo()` keeps DPI, polling rate and buttons per profile, so switching profiles behaves
+like a mouse with separate slots. `--type-dpi 1850` types that text into the first DPI field, one
+character at a time; `--then-return` or `--then-tab` commits it afterwards.
 
 The DPI field (`DPIField`) holds the typed characters as text and never rewrites them while it has
 the focus. The draft follows the text at once as the nearest valid value
-(`DPIStages.value(fromTypedText:)`), so the slider and Apply react during typing. Return, Tab or a
+(`DPIStages.value(fromTypedText:)`), so the bar and Apply react during typing. Return, Tab or a
 click into another field makes the field show the valid value.

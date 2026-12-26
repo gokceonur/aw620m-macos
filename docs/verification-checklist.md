@@ -79,12 +79,21 @@ close any other AW620M tool (a node-hid daemon holds the interface exclusively).
 
 - [ ] `scripts/run.sh`: menu bar shows the percentage within 2 s; unplug → icon changes within 1 s; plug → recovers without relaunch.
 - [ ] `scripts/reset-tcc.sh` + relaunch: prompt once; deny → explanation view; grant in System Settings → recovers.
-- [ ] DPI tab: the active stage picker moves the pointer speed; a physical DPI button updates it.
+- [ ] DPI tab: a click on a stage number changes the pointer speed; a physical DPI button updates it.
 - [ ] DPI tab: type `1850` into a stage field. The field shows `1850` while you type and `1900` after
       Return or Tab. Apply is enabled before Return.
 - [ ] Lighting tab preview shows live; Apply survives a power cycle.
 - [ ] Buttons tab: back → F13 lands in the test area.
-- [ ] Sleep: with the mouse asleep, Apply shows "move the mouse"; after moving it, Apply succeeds.
+- [ ] Sleep: edit something, let the mouse fall asleep. The edit stays and Apply is off; after moving
+      the mouse, Apply works and writes the edit.
+- [ ] Sleep: pick a color while the mouse is off. It shows on the mouse a moment after it is back.
+- [ ] Press the physical DPI button: the note on screen names the new stage. Try it in a full-screen app.
+- [ ] Apply a DPI change in the app: no note shows up for it.
+- [ ] Apps tab: give an app a profile and switch to it with ⌘Tab. The mouse changes after about a
+      second and changes back in the next app. ⌘Tab quickly through it: nothing changes.
+- [ ] Mouse tab: after a day of use, the chart has data and the estimate is plausible.
+- [ ] Buttons tab: press the side buttons and the wheel. The drawing selects them.
+- [ ] The color of the shell in the drawing matches the mouse (`c0 00` `[33]`, `docs/protocol.md` §5).
 
 ## Never
 
