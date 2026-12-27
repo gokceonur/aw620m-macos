@@ -103,6 +103,22 @@ PLAN.md'deki kararlara ek olarak:
 - Gerçek transport, boş bir home klasörü ile ve mouse olmadan çalıştırıldı (ilk açılış).
 - Üç düzeltme bilerek bozuldu ve test'lerin bunu yakaladığı görüldü.
 
+### Son tur
+
+Koda dokunan son commit `5229c06`. Ondan sonra yalnızca görseller ve dokümanlar değişti.
+
+| Ne denendi | Hangi kod üzerinde |
+|---|---|
+| Altı tab, renk edit'i, edit varken profil geçişi ve geri dönüş, Apply, app kuralları, light mode, mouse uyurken, mouse yokken, permission yokken, DPI notu | `5229c06` |
+| İki instance arasında shortcut çakışması, pencereyi hemen kapatma, linkle başlatma | `5229c06` |
+| Tab'ların ve popover içeriğinin görselleri, app'in kendi `--pictures` seçeneğiyle | `b16b48d` (kod aynı) |
+| İsim değiştirme, kural silme, tuşları kopyalama, yedek geri yükleme, yanlış dosya, factory reset, "Try again" | `fe7b8a1` |
+| Undo, redo, ⌘S, tuş kaydı, sürükleme, ok tuşları, DPI yazma | `fe7b8a1` |
+
+`fe7b8a1` ile `5229c06` arasında yalnızca VoiceOver rolleri değişti: DPI fader'ları, bilgi satırları ve batarya
+göstergesi. Son iki satırdaki akışlar bu değişiklikten sonra yeniden gezilmedi. Bütün adımları tek seferde
+tekrarlayacak bir tur daha hazırlandı, ama Claude Code'un izin sistemi çalıştırılmasına izin vermedi.
+
 ## Bilinen eksikler
 
 - Lift-off distance, endurance mode ve motion detection yazılmıyor. Komutları yalnızca `decompiled`, gerçek mouse'ta denenmedi. Lift-off değeri Mouse tab'ındaki Details'te okunabiliyor.
@@ -117,13 +133,13 @@ PLAN.md'deki kararlara ek olarak:
 Bunlar gerçek mouse'a, kilitsiz bir ekrana ya da senin iznine bağlı. Çalışırken Mac'in ekranı kilitliydi.
 
 1. **Gerçek mouse ile:** `docs/verification-checklist.md` §7. Önce şunlar: Apply, profil geçişi, ⌘Z ile rengin mouse'ta geri dönmesi, uyku ve uyanma.
-2. **Menu bar popover'ını tıklayarak aç.** İçeriği ayrı bir pencerede doğrulandı, menu bar'dan açılışı doğrulanamadı.
+2. **Menu bar popover'ını tıklayarak aç** ve içinden profil seç. İçeriği ayrı bir pencerede görüldü. Gerçek popover'ın item'ın altında 320×399 boyutunda açılıp kapandığı bir test process'inde görüldü, ama tıklamayla değil, item'ın iç çağrısıyla. İçindeki butonlara orada basılmadı.
 3. **⌃⌥1…5:** General'dan aç, başka bir app'te dene. Kayıt ve işleme doğrulandı, gerçek tuş basışı doğrulanamadı.
 4. **⌘Tab ve menüler:** pencere açıkken app'e ⌘Tab ile dön. Activation policy'nin değiştiği doğrulandı.
 5. **Input Monitoring:** ad-hoc imzalı yeni build macOS'ta yeniden izin ister. `AW620M_SIGN_IDENTITY=auto scripts/run.sh` bunu önler.
 6. **Dosya panelleri:** Export ve Import panellerini bir kez kullan. İçerik ve sorular doğrulandı, sistem panelinin kendisi doğrulanamadı.
 7. **VoiceOver ile bir tur.** Label'lar ve trait'ler accessibility ağacında kontrol edildi, sesli okuma dinlenmedi.
-8. **Launch at login:** bu Mac'in ayarını değiştirmemek için denenmedi.
+8. **Launch at login:** hiç denenmedi. Açmak bu Mac'in Login Items listesine kayıt ekler; sistem ayarlarını değiştirmemem istendi.
 
 ## Denemek için
 

@@ -11,7 +11,8 @@ accent rengi mouse'un ışığından geliyor, UI dili İngilizce. Hedef, aynı �
 - Dongle bu Mac'e takılı değil. Bütün doğrulama `--demo` (in-memory mouse) ile yapılıyor.
 - Ekranların ilk hali: `docs/10x/before/`.
 
-Bütün maddeler tamamlandı (☑). Sonuçlar ve kalan elle test'ler: [REPORT.md](REPORT.md).
+Bütün maddeler uygulandı (☑). Launch at login ve popover'a tıklama bu ortamda denenemedi; nedenleri ve
+kalan elle test'ler: [REPORT.md](REPORT.md).
 
 "Kanıt" sütunu, sorunun nasıl görüldüğünü söyler: **çalıştırıldı** (app üzerinde tekrarlandı) ya da **kod**.
 
@@ -26,7 +27,7 @@ Bütün maddeler tamamlandı (☑). Sonuçlar ve kalan elle test'ler: [REPORT.md
 | 5 | Pencere hep minimum boyutta açılır; 1000×720 ve saklanan frame uygulanmaz. | çalıştırıldı (940×708) | `NSHostingController.sizingOptions`. | ☑ |
 | 6 | Arka plandaki okuma, mouse uykuya dalınca kırmızı error gösterir ve error kalıcı olur. Metinler ham: `device rejected setDPI(...)`. | kod | Beklenen durumlar error değil; kalanlar için insan diliyle mesaj, ayrıntı `Logger`'a. | ☑ |
 | 7 | Elle düzenlenmiş ya da bozuk bir dosyada beşten az DPI stage olursa app crash eder (`values[activeIndex]`). | kod | `Codable` girişinde doğrulama ve normalize. | ☑ |
-| 8 | Popover kapandıktan sonra ışık animasyonu çalışmaya devam edebilir (`onDisappear`'a güveniyor). | kod | Animasyon window occlusion state'ine bağlandı. Ayar penceresinde ölçüldü (%0,1 CPU); popover'ı menu bar'dan açmak kilitli ekranda mümkün olmadı. | ☑ |
+| 8 | Popover kapandıktan sonra ışık animasyonu çalışmaya devam edebilir (`onDisappear`'a güveniyor). | kod | Animasyon window occlusion state'ine bağlandı. Ayar penceresinde ölçüldü (%0,1 CPU). Popover kapalıyken CPU ölçülmedi, çünkü ekran kilitliydi. | ☑ |
 | 9 | Çalışan app Finder'dan tekrar açılınca hiçbir şey olmaz. Notch menu bar item'ını gizlerse app'e ulaşılamaz. | kod | `applicationShouldHandleReopen` pencereyi açsın. | ☑ |
 | 10 | Açılışta öndeki app'in kuralı uygulanmaz; Mac uykudan kalkınca durum 30 sn eski kalabilir. | kod | Başlangıçta frontmost app'i, wake'te durumu oku. | ☑ |
 
