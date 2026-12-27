@@ -2,7 +2,7 @@ import AW620MKit
 import Observation
 
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case dpi, lighting, buttons, apps, device
+    case dpi, lighting, buttons, apps, device, general
 
     var id: String { rawValue }
 
@@ -13,14 +13,19 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .buttons: "Buttons"
         case .apps: "Apps"
         case .device: "Mouse"
+        case .general: "General"
         }
     }
 
-    /// `--tab buttons` opens the window on that tab; used by scripts that take a snapshot.
-    static var launchSelection: SettingsTab {
-        let arguments = CommandLine.arguments
-        guard let index = arguments.firstIndex(of: "--tab"), arguments.count > index + 1 else { return .dpi }
-        return SettingsTab(rawValue: arguments[index + 1]) ?? .dpi
+    var symbol: String {
+        switch self {
+        case .dpi: "gauge.with.dots.needle.67percent"
+        case .lighting: "rays"
+        case .buttons: "cursorarrow.click.2"
+        case .apps: "square.grid.2x2"
+        case .device: "computermouse"
+        case .general: "gearshape"
+        }
     }
 }
 
@@ -28,12 +33,18 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 /// it: a click on the drawing selects in the panel, and the other way around.
 @MainActor @Observable
 final class EditorSelection {
-    var tab = SettingsTab.launchSelection
+    var tab: SettingsTab = .dpi
     /// The zone whose light is edited; nil edits all three at once.
     var zone: LightingZone?
     var button: ButtonID = .side2
     /// False while the window is closed, minimized or covered. The drawing then stops moving.
-    var isWindowVisible = true
+    var isWindowVisible = false
 
     var zones: [LightingZone] { zone.map { [$0] } ?? LightingZone.allCases }
+
+    func selectTab(offset: Int) {
+        let tabs = SettingsTab.allCases
+        let index = tabs.firstIndex(of: tab) ?? 0
+        tab = tabs[(index + offset + tabs.count) % tabs.count]
+    }
 }

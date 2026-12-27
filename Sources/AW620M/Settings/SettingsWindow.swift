@@ -1,14 +1,16 @@
 import AW620MKit
 import SwiftUI
 
+/// The mouse on its stage, and the panel that changes it.
 struct SettingsWindow: View {
     let state: DeviceState
     let coordinator: DeviceCoordinator
     @Bindable var selection: EditorSelection
     @Environment(\.colorScheme) private var colorScheme
+    @State private var isDropTarget = false
 
-    static let panelWidth: CGFloat = 400
-    static let minimumSize = CGSize(width: 940, height: 680)
+    static let panelWidth: CGFloat = 416
+    static let minimumSize = CGSize(width: 940, height: 660)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -19,22 +21,27 @@ struct SettingsWindow: View {
         }
         .ignoresSafeArea()
         .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
+        .onWindowVisibility { selection.isWindowVisible = $0 }
+        .background(WindowShortcuts(state: state, coordinator: coordinator))
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first(where: { $0.pathExtension == ProfileDocument.fileExtension }) else { return false }
+            ProfileFiles.open(url, into: coordinator)
+            return true
+        } isTargeted: { isDropTarget = $0 }
+        .overlay {
+            if isDropTarget {
+                Rectangle().strokeBorder(Color(state.accentColor), lineWidth: 3).ignoresSafeArea().allowsHitTesting(false)
+            }
+        }
     }
 
     private var panel: some View {
         let accent = state.accent(on: Theme.panel(colorScheme))
         return VStack(spacing: 0) {
-            Picker("Section", selection: $selection.tab) {
-                ForEach(SettingsTab.allCases) { tab in
-                    Text(tab.title).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.large)
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 14)
+            PanelTabBar(selection: $selection.tab)
+                .padding(.horizontal, Space.medium)
+                .padding(.top, Space.medium)
+                .padding(.bottom, Space.small)
             Group {
                 switch selection.tab {
                 case .dpi: DPITab(state: state, coordinator: coordinator)
@@ -42,6 +49,7 @@ struct SettingsWindow: View {
                 case .buttons: ButtonsTab(state: state, coordinator: coordinator, selection: selection)
                 case .apps: AppsTab(state: state, coordinator: coordinator)
                 case .device: DeviceTab(state: state, coordinator: coordinator)
+                case .general: GeneralTab(state: state, coordinator: coordinator)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -53,89 +61,79 @@ struct SettingsWindow: View {
     }
 }
 
-/// The scrolling content of one tab.
-struct PanelScroll<Content: View>: View {
-    @ViewBuilder let content: Content
+/// The shortcuts of the menus once more, for the window itself. SwiftUI brings the items of the menu
+/// bar up to date when a menu opens; until then ⌘Z would meet an item that is still switched off.
+private struct WindowShortcuts: View {
+    let state: DeviceState
+    let coordinator: DeviceCoordinator
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) { content }
-                .padding(.horizontal, 20)
-                .padding(.top, 6)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .scrollBounceBehavior(.basedOnSize)
-    }
-}
-
-/// A titled group. No card around it: only things to click get a surface.
-struct PanelSection<Content: View, Accessory: View>: View {
-    let title: String
-    @ViewBuilder let accessory: Accessory
-    @ViewBuilder let content: Content
-
-    init(_ title: String, @ViewBuilder content: () -> Content, @ViewBuilder accessory: () -> Accessory = { EmptyView() }) {
-        self.title = title
-        self.content = content()
-        self.accessory = accessory()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-                Spacer()
-                accessory
+        Group {
+            Button("Undo") { coordinator.undo() }
+                .keyboardShortcut("z")
+                .disabled(!state.history.canUndo)
+            Button("Redo") { coordinator.redo() }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(!state.history.canRedo)
+            Button("Apply") { Task { await coordinator.applyDraft() } }
+                .keyboardShortcut("s")
+                .disabled(!state.needsApply || !state.isReady)
+            ForEach(ProfileLibrary.slots, id: \.self) { slot in
+                Button("Profile \(slot)") { Task { await coordinator.selectProfile(slot) } }
+                    .keyboardShortcut(KeyEquivalent(Character("\(slot)")))
+                    .disabled(!state.isReady)
             }
-            content
         }
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
-/// Explanatory text below a control.
-struct PanelNote: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+/// The sections of the panel, as symbols with names.
+private struct PanelTabBar: View {
+    @Binding var selection: SettingsTab
+    @Namespace private var namespace
 
     var body: some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// Label on the left, switch at the right edge.
-struct PanelToggleStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack {
-            configuration.label
-            Spacer()
-            Toggle(isOn: configuration.$isOn) { configuration.label }
-                .labelsHidden()
-                .toggleStyle(.switch)
-                .controlSize(.small)
+        HStack(spacing: 2) {
+            ForEach(SettingsTab.allCases) { tab in
+                PanelTabItem(tab: tab, isSelected: tab == selection, namespace: namespace) { selection = tab }
+            }
         }
+        .motion(Motion.standard, value: selection)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Sections")
     }
 }
 
-/// One option of a set, drawn as a tile: filled with the accent when it is the chosen one.
-struct ChoiceTile<Label: View>: View {
+private struct PanelTabItem: View {
+    let tab: SettingsTab
     let isSelected: Bool
+    let namespace: Namespace.ID
     let action: () -> Void
-    @ViewBuilder let label: Label
-    @Environment(\.lightAccent) private var accent
     @State private var isHovered = false
+    @Environment(\.lightAccent) private var accent
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         Button(action: action) {
-            label
-                .frame(maxWidth: .infinity)
-                .background(shape.fill(isSelected ? AnyShapeStyle(Color(accent).opacity(0.2)) : AnyShapeStyle(.primary.opacity(isHovered ? 0.1 : 0.055))))
-                .overlay(shape.strokeBorder(isSelected ? Color(accent) : .clear, lineWidth: 1.5))
-                .contentShape(shape)
+            VStack(spacing: 3) {
+                Image(systemName: tab.symbol)
+                    .font(.system(size: 16, weight: .medium))
+                    .frame(height: 20)
+                Text(tab.title).font(.subheadline.weight(isSelected ? .semibold : .regular))
+            }
+            .foregroundStyle(isSelected ? AnyShapeStyle(Color(accent)) : AnyShapeStyle(isHovered ? .primary : .secondary))
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .background {
+                if isSelected {
+                    RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
+                        .fill(Color(accent).opacity(0.14))
+                        .matchedGeometryEffect(id: "tab", in: namespace)
+                }
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -143,63 +141,92 @@ struct ChoiceTile<Label: View>: View {
     }
 }
 
-private struct LightAccentKey: EnvironmentKey {
-    static let defaultValue = RGB.alienwareBlue
-}
-
-extension EnvironmentValues {
-    /// The accent of the panel, readable on its background.
-    var lightAccent: RGB {
-        get { self[LightAccentKey.self] }
-        set { self[LightAccentKey.self] = newValue }
-    }
-}
-
-/// Revert and Apply. It only takes space while there is something to apply or an error to read.
+/// Revert and Apply. It takes space only while there is something to apply, to confirm or to read.
 struct ApplyBar: View {
     let state: DeviceState
     let coordinator: DeviceCoordinator
-    @Environment(\.lightAccent) private var accent
+    /// True for a moment after a successful Apply.
+    @State private var isConfirming = false
+
+    private enum Content: Equatable { case nothing, problem, edits, confirmation }
+
+    private var content: Content {
+        if state.problem != nil { return .problem }
+        if state.needsApply { return .edits }
+        return isConfirming ? .confirmation : .nothing
+    }
 
     var body: some View {
         VStack(spacing: 0) {
-            if state.needsApply || state.lastError != nil {
+            if content != .nothing {
                 Divider()
                 HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        if let error = state.lastError {
-                            Text(error)
-                                .font(.callout)
-                                .foregroundStyle(.red)
-                        } else {
-                            Text(state.editSummary).font(.callout.weight(.medium))
-                            Text(hint).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 4)
-                    if state.needsApply {
-                        if state.isApplying { ProgressView().controlSize(.small) }
-                        Button("Revert") { coordinator.revertDraft() }
-                            .disabled(!state.hasUnappliedEdits || state.isApplying)
-                        Button("Apply") { Task { await coordinator.applyDraft() } }
-                            .keyboardShortcut(.defaultAction)
-                            .buttonStyle(AccentButtonStyle(accent: accent))
-                            .disabled(!state.isLinked || state.deviceSettings == nil || state.isApplying)
-                    } else {
-                        Button("Dismiss") { state.lastError = nil }
-                    }
+                    message
+                    Spacer(minLength: Space.tight)
+                    actions
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .frame(minHeight: 34)
+                .padding(.horizontal, Space.large)
+                .padding(.vertical, Space.medium)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .animation(.snappy(duration: 0.22), value: state.needsApply)
+        .motion(Motion.standard, value: content)
+        .task(id: state.appliedCount) {
+            guard state.appliedCount > 0 else { return }
+            isConfirming = true
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { isConfirming = false }
+        }
+    }
+
+    @ViewBuilder private var message: some View {
+        switch content {
+        case .problem:
+            if let problem = state.problem {
+                text(problem.title, problem.advice, symbol: "exclamationmark.triangle.fill", color: .orange)
+            }
+        case .edits:
+            text(state.editSummary, hint)
+        case .confirmation:
+            text("Saved on the mouse", "Slot \(state.library.activeSlot) holds this profile", symbol: "checkmark.circle.fill", color: .green)
+        case .nothing:
+            EmptyView()
+        }
+    }
+
+    private func text(_ title: String, _ detail: String, symbol: String? = nil, color: Color = .primary) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.small) {
+            if let symbol { Image(systemName: symbol).foregroundStyle(color).accessibilityHidden(true) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body.weight(.medium))
+                Text(detail).font(.note).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var actions: some View {
+        if state.isApplying { ProgressView().controlSize(.small) }
+        if content == .problem {
+            Button("Dismiss") { state.problem = nil }.buttonStyle(.quiet)
+        } else if state.hasUnappliedEdits {
+            Button("Revert") { coordinator.revertDraft() }
+                .buttonStyle(.quiet)
+                .disabled(state.isApplying)
+        }
+        if state.needsApply {
+            Button("Apply") { Task { await coordinator.applyDraft() } }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.accent)
+                .disabled(!state.isReady)
+        }
     }
 
     private var hint: String {
         if !state.isLinked { return "Kept here until the mouse is back" }
-        return "Saves to slot \(state.library.activeSlot) of the mouse"
+        if !state.hasUnappliedEdits { return "It cannot report its light. Apply writes this one." }
+        return "Not saved on the mouse yet"
     }
 }
