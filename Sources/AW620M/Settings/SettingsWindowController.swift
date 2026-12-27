@@ -11,7 +11,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     static let identifier = NSUserInterfaceItemIdentifier("settings")
 
     let selection = EditorSelection()
-    private var window: NSWindow?
+    private var window: QuietWindow?
     private var mouseMonitor: Any?
     private let state: DeviceState
     private let coordinator: DeviceCoordinator
@@ -33,6 +33,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         if staysInBackground {
             window.level = .floating
             window.orderFrontRegardless()
+            window.clearFirstFocus()
             return
         }
         // With a Dock icon the window can be found with ⌘Tab and has a menu bar. The icon goes away
@@ -43,6 +44,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        window.clearFirstFocus()
         // macOS may refuse the activation (cooperative activation). Lifting the window to the
         // floating level for a moment puts it above every other app's windows anyway; dropping
         // back to the normal level leaves it in front there.
@@ -55,7 +57,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func makeWindow() -> NSWindow {
+    private func makeWindow() -> QuietWindow {
         let hosting = NSHostingController(rootView: SettingsWindow(state: state, coordinator: coordinator, selection: selection))
         // Without this the hosting controller shrinks the window to its smallest size.
         hosting.sizingOptions = []
@@ -102,16 +104,29 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 }
 
-/// A window that opens without the focus in a text field. AppKit gives it to the first one it finds;
-/// the next key press would then change a DPI stage or a color.
+/// A window that opens without the focus in a text field. AppKit and SwiftUI give it to the first one
+/// they find when the window comes on screen and when it becomes key for the first time; the next key
+/// press would then change a DPI stage or a color.
 private final class QuietWindow: NSWindow {
-    private var didOpen = false
+    private var wasOnScreen = false
+    private var wasKey = false
 
-    override func makeKey() {
-        super.makeKey()
-        guard !didOpen else { return }
-        didOpen = true
-        initialFirstResponder = nil
+    /// Call after ordering the window front. Later calls do nothing: by then the focus is where the
+    /// user put it.
+    func clearFirstFocus() {
+        guard !wasOnScreen else { return }
+        wasOnScreen = true
+        clearFocus()
+    }
+
+    override func becomeKey() {
+        super.becomeKey()
+        guard !wasKey else { return }
+        wasKey = true
+        clearFocus()
+    }
+
+    private func clearFocus() {
         makeFirstResponder(nil)
         // SwiftUI sets the focus once more after its first layout.
         Task { @MainActor [weak self] in self?.makeFirstResponder(nil) }
