@@ -6,6 +6,7 @@ import Carbon.HIToolbox
 @MainActor
 final class GlobalShortcuts {
     private var hotKeys: [EventHotKeyRef] = []
+    private var taken: [Int] = []
     private var handler: EventHandlerRef?
     private let onPress: (Int) -> Void
 
@@ -16,23 +17,29 @@ final class GlobalShortcuts {
         self.onPress = onPress
     }
 
-    /// Returns the slots whose shortcut belongs to another app.
+    /// Turns the shortcuts on or off. Returns the slots whose shortcut belongs to another app.
+    ///
+    /// The registration is exclusive: only then macOS says that another app has the shortcut, and only
+    /// then no other app reacts to it too.
     func setEnabled(_ enabled: Bool) -> [Int] {
         guard enabled else {
             hotKeys.forEach { UnregisterEventHotKey($0) }
             hotKeys.removeAll()
+            taken = []
             return []
         }
-        guard hotKeys.isEmpty else { return [] }
+        guard hotKeys.isEmpty else { return taken }
         installHandler()
-        return ProfileLibrary.slots.filter { slot in
+        taken = ProfileLibrary.slots.filter { slot in
             var hotKey: EventHotKeyRef?
             let id = EventHotKeyID(signature: Self.signature, id: UInt32(slot))
-            let status = RegisterEventHotKey(UInt32(Self.digits[slot - 1]), UInt32(controlKey | optionKey), id, GetEventDispatcherTarget(), 0, &hotKey)
+            let status = RegisterEventHotKey(
+                UInt32(Self.digits[slot - 1]), UInt32(controlKey | optionKey), id, GetEventDispatcherTarget(), OptionBits(kEventHotKeyExclusive), &hotKey)
             guard status == noErr, let hotKey else { return true }
             hotKeys.append(hotKey)
             return false
         }
+        return taken
     }
 
     private func installHandler() {
