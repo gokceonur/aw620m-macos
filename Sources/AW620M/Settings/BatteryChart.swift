@@ -86,7 +86,7 @@ struct BatteryChart: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .day, count: max(range.rawValue / 4, 1))) { _ in
+            AxisMarks(preset: .aligned, values: .stride(by: .day, count: max(range.rawValue / 4, 1))) { _ in
                 AxisValueLabel(format: .dateTime.day().month(.abbreviated)).font(.caption)
             }
         }

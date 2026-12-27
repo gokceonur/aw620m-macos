@@ -19,7 +19,7 @@ struct AppsTab: View {
                     title: "A profile for each app",
                     message: "Give a game its own DPI, light and buttons. The mouse takes that profile while the game is in front, and goes back afterwards."
                 ) {
-                    AddRuleMenu(existing: [], add: addRule)
+                    AddRuleMenu(existing: [], add: addRule).buttonStyle(.accent)
                     Text("or drop an app here").font(.note).foregroundStyle(.secondary)
                 }
             } else {
@@ -44,6 +44,7 @@ struct AppsTab: View {
                         }
                     }
                     AddRuleMenu(existing: Set(preferences.rules.map(\.bundleIdentifier)), add: addRule)
+                        .buttonStyle(.quiet)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.top, Space.tight)
                 }
@@ -165,7 +166,6 @@ private struct AddRuleMenu: View {
             Label("Add an app", systemImage: "plus")
         }
         .menuStyle(.button)
-        .buttonStyle(.accent)
         .menuIndicator(.hidden)
         .fixedSize()
     }

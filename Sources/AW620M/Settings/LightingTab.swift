@@ -287,12 +287,13 @@ private struct LookSection: View {
         ChoiceTile(isSelected: look.lighting == state.draft.lighting, action: { coordinator.edit(isWhole: true) { $0.lighting = look.lighting } }) {
             HStack(spacing: Space.small) {
                 ProfileSwatch(lighting: look.lighting, diameter: 13)
-                Text(look.name).font(.label).lineLimit(1)
+                Text(look.name).font(.label).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Space.small)
             .frame(height: 36)
         }
+        .help(look.name)
     }
 
     private func delete(_ look: LightingLook) {

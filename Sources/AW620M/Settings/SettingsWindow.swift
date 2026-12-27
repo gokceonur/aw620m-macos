@@ -10,6 +10,7 @@ struct SettingsWindow: View {
     @State private var isDropTarget = false
 
     static let panelWidth: CGFloat = 416
+    /// The window keeps to this. A minimum height in the view would count the title bar twice.
     static let minimumSize = CGSize(width: 940, height: 660)
 
     var body: some View {
@@ -20,7 +21,6 @@ struct SettingsWindow: View {
                 .frame(width: Self.panelWidth)
         }
         .ignoresSafeArea()
-        .frame(minWidth: Self.minimumSize.width, minHeight: Self.minimumSize.height)
         .onWindowVisibility { selection.isWindowVisible = $0 }
         .background(WindowShortcuts(state: state, coordinator: coordinator))
         .dropDestination(for: URL.self) { urls, _ in
