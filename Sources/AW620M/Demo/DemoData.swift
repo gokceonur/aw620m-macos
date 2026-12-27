@@ -2,10 +2,12 @@ import AW620MKit
 import Foundation
 
 extension BatteryHistory {
-    /// Twelve made-up days for `--demo`: a charge, then a slow discharge to the 76 % that the demo
+    /// Twelve made-up days for `--demo`: a charge, then a slow discharge to the level that the demo
     /// mouse reports. Days with little use drain less, as real ones do.
-    static func demo(endingAt end: Date = Date()) -> BatteryHistory {
-        let dailyDrain: [Double] = [4, 5, 1, 1, 6, 4, 5, 3]
+    static func demo(endingAt end: Date = Date(), level current: Int) -> BatteryHistory {
+        let weights: [Double] = [4, 5, 1, 1, 6, 4, 5, 3]
+        // The charge ends a little above full, so that the first hours stay at 100 %.
+        let dailyDrain = weights.map { $0 / weights.reduce(0, +) * Double(105 - current) }
         var samples: [BatterySample] = []
         let day: TimeInterval = 24 * 3600
         var level = 34.0

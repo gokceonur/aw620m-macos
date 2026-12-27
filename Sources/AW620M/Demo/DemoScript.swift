@@ -19,6 +19,7 @@ import Foundation
 @MainActor
 struct DemoScript {
     let transport: FakeTransport
+    let batteryLevel: Int
     private let options: LaunchOptions
     private let failure: TransportError?
 
@@ -31,8 +32,9 @@ struct DemoScript {
         case .some: .openFailed(-1)
         case nil: nil
         }
+        batteryLevel = min(max(options.number(after: "--battery") ?? 76, 1), 100)
         transport = FakeTransport.demo(
-            startBattery: options.number(after: "--battery") ?? 76,
+            startBattery: batteryLevel,
             isAttached: failure == nil && !options.contains("--no-dongle"))
     }
 

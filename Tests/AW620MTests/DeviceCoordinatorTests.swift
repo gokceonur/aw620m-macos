@@ -201,7 +201,7 @@ import Testing
         desk.coordinator.edit { $0.dpi.values[0] = 500 }
         await desk.coordinator.selectProfile(2)
         desk.coordinator.edit { $0.lighting[.side] = redLight }
-        await desk.coordinator.stop()
+        desk.coordinator.saveEdits() // what the app does when it quits
 
         let next = Desk(folder: desk.folder)
         #expect(next.state.library.activeSlot == 2)
@@ -252,6 +252,26 @@ import Testing
         #expect(desk.state.library.active.settings.dpi.values[0] != 300)
         desk.coordinator.undo()
         #expect(!desk.state.hasUnappliedEdits)
+    }
+
+    @Test func aFileThatNamesNoButtonsChangesOnlyAssignedOnes() async throws {
+        let desk = Desk()
+        try await desk.start()
+        desk.coordinator.edit { $0.buttons[.side1] = .media(.mute) }
+        await desk.coordinator.applyDraft()
+        var profile = MouseProfile.factoryDefault(slot: 1)
+        profile.settings.dpi = desk.state.draft.dpi
+        desk.coordinator.load(ProfileDocument([profile]))
+        #expect(desk.state.editSummary == "1 button changed")
+        #expect(desk.state.draft.buttons[.side1] == .factoryDefault)
+    }
+
+    @Test func noButtonIsUnknownAfterASwitch() async throws {
+        let desk = Desk()
+        try await desk.start()
+        desk.state.library[2].isSynced = true
+        await desk.coordinator.selectProfile(2)
+        #expect(ButtonAction.physicalButtons.allSatisfy { desk.state.action(of: $0) != nil })
     }
 
     @Test func aBackupBringsAllProfilesBack() async throws {

@@ -41,7 +41,7 @@ final class DeviceCoordinator {
         let contents = files.load()
         state.library = contents.library
         state.preferences = contents.preferences
-        state.batteryHistory = state.isDemo ? .demo() : contents.battery
+        state.batteryHistory = contents.battery
         state.isFirstLaunch = contents.isNew
         state.problem = contents.problem
         state.heldEdits = contents.edits
@@ -75,17 +75,6 @@ final class DeviceCoordinator {
             Log.mouse.error("start: \(String(describing: error), privacy: .public)")
             state.connection = .error
         }
-    }
-
-    func stop() async {
-        saveEdits()
-        permissionPollTask?.cancel()
-        permissionPollTask = nil
-        automationTask?.cancel()
-        previews.cancel()
-        await device.stop()
-        eventTask?.cancel()
-        eventTask = nil
     }
 
     /// Closes and reopens the interface; used after a permission grant or an exclusive-access error.
@@ -243,7 +232,7 @@ final class DeviceCoordinator {
     private func recordBattery(_ status: StatusReport) {
         let previous = state.batteryHistory.lowestSinceCharge
         guard state.batteryHistory.record(percent: status.batteryPercent, isCharging: status.isCharging, at: Date()) else { return }
-        if !state.isDemo { try? files.battery.save(state.batteryHistory) }
+        try? files.battery.save(state.batteryHistory)
         if state.preferences.warnsAboutLowBattery, !status.isCharging,
            BatteryHistory.crossedAlertThreshold(from: previous, to: status.batteryPercent) != nil {
             showOverlay?(.lowBattery(percent: status.batteryPercent))

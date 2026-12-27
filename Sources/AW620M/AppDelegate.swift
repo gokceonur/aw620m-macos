@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let files = demo == nil ? DataFolder.standard() : DataFolder.demo()
         let coordinator = DeviceCoordinator(state: state, transport: demo?.transport ?? IOKitHIDTransport(), files: files)
         self.coordinator = coordinator
+        if let demo { state.batteryHistory = .demo(level: demo.batteryLevel) }
         settings = SettingsWindowController(state: state, coordinator: coordinator)
         shortcuts = GlobalShortcuts { slot in Task { await coordinator.requestProfile(slot) } }
         super.init()
@@ -78,19 +79,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Closing the dongle takes a moment. AppKit waits for the reply without blocking the main
-    /// thread, which the coordinator needs to finish.
-    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        Task {
-            await coordinator.stop()
-            sender.reply(toApplicationShouldTerminate: true)
-        }
-        Task {
-            // A dongle that hangs must not keep the app alive.
-            try? await Task.sleep(for: .seconds(1))
-            sender.reply(toApplicationShouldTerminate: true)
-        }
-        return .terminateLater
+    /// Only the files need care here. macOS closes the dongle together with the process, and waiting
+    /// for the device from here would block the main thread that it needs.
+    func applicationWillTerminate(_ notification: Notification) {
+        coordinator.saveEdits()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
