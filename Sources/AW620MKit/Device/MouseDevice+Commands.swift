@@ -132,7 +132,8 @@ public extension MouseDevice {
     func activateProfile(_ profile: MouseProfile) async throws -> ProfileActivation {
         try await selectProfile(profile.slot)
         let snapshot = try await readSnapshot()
-        let target = profile.isSynced
+        let target =
+            profile.isSynced
             ? profile.settings
             : profile.settings.adoptingDeviceValues(
                 of: snapshot.merged(with: profile.settings, lightingIsOnMouse: false),

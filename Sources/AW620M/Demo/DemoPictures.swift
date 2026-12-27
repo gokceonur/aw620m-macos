@@ -1,5 +1,5 @@
-import AppKit
 import AW620MKit
+import AppKit
 import SwiftUI
 
 /// Development aid: takes a picture of every tab and of the popover, and quits. The pictures come
@@ -19,8 +19,9 @@ struct DemoPictures {
             await take(tab.rawValue) { NSApp.windows.first { $0.identifier == SettingsWindowController.identifier } }
         }
         // The real popover belongs to the menu bar item and closes by itself.
-        let popover = NSWindow(contentViewController: NSHostingController(
-            rootView: MenuBarPopover(state: coordinator.state, coordinator: coordinator, settings: settings).background(.background)))
+        let popover = NSWindow(
+            contentViewController: NSHostingController(
+                rootView: MenuBarPopover(state: coordinator.state, coordinator: coordinator, settings: settings).background(.background)))
         popover.styleMask = [.borderless]
         popover.level = .floating
         popover.setFrameOrigin(NSPoint(x: 60, y: 160))

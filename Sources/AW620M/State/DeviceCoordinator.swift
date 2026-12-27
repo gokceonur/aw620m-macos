@@ -1,5 +1,5 @@
-import AppKit
 import AW620MKit
+import AppKit
 import Foundation
 
 /// Bridges `MouseDevice` events into `DeviceState` and turns what the user wants into device calls.
@@ -234,7 +234,8 @@ final class DeviceCoordinator {
         guard state.batteryHistory.record(percent: status.batteryPercent, isCharging: status.isCharging, at: Date()) else { return }
         try? files.battery.save(state.batteryHistory)
         if state.preferences.warnsAboutLowBattery, !status.isCharging,
-           BatteryHistory.crossedAlertThreshold(from: previous, to: status.batteryPercent) != nil {
+            BatteryHistory.crossedAlertThreshold(from: previous, to: status.batteryPercent) != nil
+        {
             showOverlay?(.lowBattery(percent: status.batteryPercent))
         }
     }

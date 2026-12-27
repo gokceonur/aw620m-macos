@@ -1,6 +1,7 @@
 import AW620MKit
 import Foundation
 import Testing
+
 @testable import AW620M
 
 /// The coordinator against the demo mouse, which keeps its own memory per slot.
@@ -75,7 +76,9 @@ import Testing
     @Test func editsSurviveAMouseThatFallsAsleep() async throws {
         let desk = Desk()
         try await desk.start()
-        desk.coordinator.edit { $0.dpi.values[0] = 500; $0.buttons[.side1] = .media(.mute) }
+        desk.coordinator.edit {
+            $0.dpi.values[0] = 500; $0.buttons[.side1] = .media(.mute)
+        }
         try await desk.sleepMouse()
         #expect(desk.state.needsApply)
         try await desk.wakeMouse()

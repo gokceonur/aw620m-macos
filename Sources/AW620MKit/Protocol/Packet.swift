@@ -61,7 +61,8 @@ public struct Packet: Sendable, Hashable {
 
     /// Parses hex text. Accepts spaces, colons, commas and `0x` prefixes as separators.
     public static func parseHex(_ text: String) -> [UInt8]? {
-        let cleaned = text
+        let cleaned =
+            text
             .replacingOccurrences(of: "0x", with: " ")
             .replacingOccurrences(of: "0X", with: " ")
         let tokens = cleaned.split(whereSeparator: { " ,:\n\t".contains($0) })

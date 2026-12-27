@@ -19,9 +19,13 @@ struct DeviceTab: View {
                     if !state.isDemo { FactRow("Input Monitoring", permissionText) }
                 }
                 HStack(spacing: Space.small) {
-                    Button("Read again") { Task { await coordinator.refreshStatus(); await coordinator.loadFromDevice() } }
-                        .disabled(!state.isReady)
-                        .help("Reads the battery and the settings from the mouse")
+                    Button("Read again") {
+                        Task {
+                            await coordinator.refreshStatus(); await coordinator.loadFromDevice()
+                        }
+                    }
+                    .disabled(!state.isReady)
+                    .help("Reads the battery and the settings from the mouse")
                     Button("Reconnect") { Task { await coordinator.reconnect() } }
                         .help("Closes the connection to the dongle and opens it again")
                 }

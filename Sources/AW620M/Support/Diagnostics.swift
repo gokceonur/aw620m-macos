@@ -31,7 +31,8 @@ enum Diagnostics {
     /// The last messages of this process.
     private static func logMessages() -> [String] {
         guard let store = try? OSLogStore(scope: .currentProcessIdentifier),
-              let entries = try? store.getEntries(matching: NSPredicate(format: "subsystem == %@", Log.subsystem)) else { return [] }
+            let entries = try? store.getEntries(matching: NSPredicate(format: "subsystem == %@", Log.subsystem))
+        else { return [] }
         return entries.compactMap { $0 as? OSLogEntryLog }.suffix(30).map {
             "\($0.date.formatted(date: .omitted, time: .standard)) \($0.category): \($0.composedMessage)"
         }

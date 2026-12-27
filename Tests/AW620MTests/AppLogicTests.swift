@@ -1,6 +1,7 @@
 import AW620MKit
 import Foundation
 import Testing
+
 @testable import AW620M
 
 @Suite struct RemoteCommandTests {

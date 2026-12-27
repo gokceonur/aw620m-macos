@@ -1,5 +1,5 @@
-import AppKit
 import AW620MKit
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -24,10 +24,13 @@ struct AppsTab: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: Space.small) {
-                    Toggle("Switch profiles by app", isOn: Binding(
-                        get: { preferences.isAutomationEnabled },
-                        set: { value in coordinator.updatePreferences { $0.isAutomationEnabled = value } }
-                    ))
+                    Toggle(
+                        "Switch profiles by app",
+                        isOn: Binding(
+                            get: { preferences.isAutomationEnabled },
+                            set: { value in coordinator.updatePreferences { $0.isAutomationEnabled = value } }
+                        )
+                    )
                     .toggleStyle(PanelToggleStyle())
                     .font(.sectionTitle)
                     PanelNote("An app from this list brings its profile while it is in front. A profile you pick yourself always wins.")
@@ -61,7 +64,9 @@ struct AppsTab: View {
             let apps = urls.filter { $0.pathExtension == "app" }
             for url in apps { addRule(at: url) }
             return !apps.isEmpty
-        } isTargeted: { isDropTarget = $0 }
+        } isTargeted: {
+            isDropTarget = $0
+        }
     }
 
     private func addRule(_ identifier: String, _ name: String) {
@@ -146,7 +151,9 @@ private struct AddRuleMenu: View {
         Menu {
             Section("Open apps") {
                 ForEach(runningApps, id: \.id) { app in
-                    Button { add(app.id, app.name) } label: {
+                    Button {
+                        add(app.id, app.name)
+                    } label: {
                         if let icon = app.icon { Image(nsImage: icon) }
                         Text(app.name)
                     }

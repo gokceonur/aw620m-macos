@@ -27,7 +27,9 @@ struct SettingsWindow: View {
             guard let url = urls.first(where: { $0.pathExtension == ProfileDocument.fileExtension }) else { return false }
             ProfileFiles.open(url, into: coordinator)
             return true
-        } isTargeted: { isDropTarget = $0 }
+        } isTargeted: {
+            isDropTarget = $0
+        }
         .overlay {
             if isDropTarget {
                 Rectangle().strokeBorder(Color(state.accentColor), lineWidth: 3).ignoresSafeArea().allowsHitTesting(false)

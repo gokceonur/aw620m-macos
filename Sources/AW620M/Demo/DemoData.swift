@@ -46,12 +46,14 @@ extension ProfileLibrary {
             profile.isLightingOnMouse = true
             return profile
         }
-        return ProfileLibrary(activeSlot: 1, profiles: [
-            profile(1, "Everyday", "", dpi: [800, 1200, 1600, 3200, 6400], stage: 1),
-            profile(2, "Shooter", "Ember", dpi: [400, 800, 1200, 1600, 3200], stage: 1, buttons: [.side2: .sniper, .side1: .keyboard(KeyboardKey(usage: 0x19))]),
-            profile(3, "Strategy", "Aurora", dpi: [800, 1600, 2400, 3200, 6400], stage: 2, buttons: [.wheel: .keyboard(KeyboardKey(usage: 0x2C))]),
-            profile(4, "Editing", "Arcade", dpi: [600, 1000, 1600, 2400, 4800], stage: 1, rate: .hz500, buttons: [.side2: .keyboard(KeyboardKey(usage: 0x1D, modifiers: .leftCommand)), .side1: .media(.playPause)]),
-            profile(5, "Travel", "Prism", dpi: [800, 1200, 1600, 2000, 2400], stage: 1, rate: .hz250),
-        ])
+        return ProfileLibrary(
+            activeSlot: 1,
+            profiles: [
+                profile(1, "Everyday", "", dpi: [800, 1200, 1600, 3200, 6400], stage: 1),
+                profile(2, "Shooter", "Ember", dpi: [400, 800, 1200, 1600, 3200], stage: 1, buttons: [.side2: .sniper, .side1: .keyboard(KeyboardKey(usage: 0x19))]),
+                profile(3, "Strategy", "Aurora", dpi: [800, 1600, 2400, 3200, 6400], stage: 2, buttons: [.wheel: .keyboard(KeyboardKey(usage: 0x2C))]),
+                profile(4, "Editing", "Arcade", dpi: [600, 1000, 1600, 2400, 4800], stage: 1, rate: .hz500, buttons: [.side2: .keyboard(KeyboardKey(usage: 0x1D, modifiers: .leftCommand)), .side1: .media(.playPause)]),
+                profile(5, "Travel", "Prism", dpi: [800, 1200, 1600, 2000, 2400], stage: 1, rate: .hz250),
+            ])
     }
 }

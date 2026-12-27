@@ -115,16 +115,16 @@ public enum ProtocolConstants {
 
     /// Wire offsets in the `c0 00` reply (struct `MouseDeviceInfo` starting at wire[4]).
     public enum DeviceInfoOffset {
-        public static let firmwareVersion = 4      // 4 bytes
-        public static let productID = 8            // 2 bytes
+        public static let firmwareVersion = 4 // 4 bytes
+        public static let productID = 8 // 2 bytes
         public static let currentProfile = 10
         public static let reportRate = 11
         public static let sensorSnap = 12
         public static let activeDPIIndex = 13
-        public static let dpiLevels = 14           // 5 × UInt16 little-endian, value = dpi / 100
+        public static let dpiLevels = 14 // 5 × UInt16 little-endian, value = dpi / 100
         public static let liftOffDistance = 24
-        public static let rfMouseFirmware = 25     // 4 bytes
-        public static let rfDongleFirmware = 29    // 4 bytes
+        public static let rfMouseFirmware = 25 // 4 bytes
+        public static let rfDongleFirmware = 29 // 4 bytes
         public static let skuColor = 33
         public static let enduranceMode = 34
         public static let motionDetection = 35

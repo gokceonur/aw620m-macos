@@ -24,7 +24,8 @@ public struct SettingsStore: Sendable {
 
     /// The default location inside Application Support.
     public static func standard(fileManager: FileManager = .default) -> SettingsStore {
-        let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        let base =
+            fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
         return SettingsStore(fileURL: base.appendingPathComponent("AW620M/settings.json"))
     }

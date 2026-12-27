@@ -223,11 +223,12 @@ extension DeviceCoordinator {
 
     /// The profiles as they look in the window, edits included.
     func document(slots: [Int]) -> ProfileDocument {
-        ProfileDocument(slots.map { slot in
-            var profile = state.library[slot]
-            profile.settings = state.displayedSettings(for: profile)
-            return profile
-        })
+        ProfileDocument(
+            slots.map { slot in
+                var profile = state.library[slot]
+                profile.settings = state.displayedSettings(for: profile)
+                return profile
+            })
     }
 
     /// Puts a file into the app. One profile goes into the draft of the active profile. A backup

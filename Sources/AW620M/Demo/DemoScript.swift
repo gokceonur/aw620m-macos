@@ -26,12 +26,13 @@ struct DemoScript {
     init?(options: LaunchOptions = LaunchOptions()) {
         guard options.contains("--demo") || ProcessInfo.processInfo.environment["AW620M_DEMO"] == "1" else { return nil }
         self.options = options
-        failure = switch options.value(after: "--fail") {
-        case "permission": .permissionDenied
-        case "busy": .exclusiveAccess
-        case .some: .openFailed(-1)
-        case nil: nil
-        }
+        failure =
+            switch options.value(after: "--fail") {
+            case "permission": .permissionDenied
+            case "busy": .exclusiveAccess
+            case .some: .openFailed(-1)
+            case nil: nil
+            }
         batteryLevel = min(max(options.number(after: "--battery") ?? 76, 1), 100)
         transport = FakeTransport.demo(
             startBattery: batteryLevel,

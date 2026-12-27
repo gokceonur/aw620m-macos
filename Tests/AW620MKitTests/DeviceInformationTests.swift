@@ -1,14 +1,15 @@
 import Testing
+
 @testable import AW620MKit
 
 @Suite struct DeviceInformationTests {
     @Test func parsesDecompiledLayout() {
         var bytes = Packet(prefix: [0xC0, 0x00, 0x3c, 0x00]).bytes
-        bytes[4...7] = [0x01, 0x02, 0x03, 0x0A]         // firmware 1.2.3.A
-        bytes[8] = 0x2D; bytes[9] = 0x30                // product id 0x302D
-        bytes[10] = 1                                   // profile 1
-        bytes[11] = 1                                   // 500 Hz
-        bytes[13] = 2                                   // active stage 3
+        bytes[4...7] = [0x01, 0x02, 0x03, 0x0A] // firmware 1.2.3.A
+        bytes[8] = 0x2D; bytes[9] = 0x30 // product id 0x302D
+        bytes[10] = 1 // profile 1
+        bytes[11] = 1 // 500 Hz
+        bytes[13] = 2 // active stage 3
         let dpis = [800, 1600, 3200, 6400, 26000]
         for (i, dpi) in dpis.enumerated() {
             let units = dpi / 100

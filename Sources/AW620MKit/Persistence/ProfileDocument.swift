@@ -35,7 +35,8 @@ public struct ProfileDocument: Sendable, Hashable, Codable {
         guard let header = try? decoder.decode(Header.self, from: data), header.format == ProfileDocument.formatName else { throw .notAProfile }
         guard header.version <= ProfileDocument.currentVersion else { throw .newerVersion }
         guard let document = try? decoder.decode(ProfileDocument.self, from: data), !document.profiles.isEmpty,
-              document.profiles.allSatisfy({ ProfileLibrary.slots.contains($0.slot) }) else { throw .notAProfile }
+            document.profiles.allSatisfy({ ProfileLibrary.slots.contains($0.slot) })
+        else { throw .notAProfile }
         self = document
         // A shared file must not take the left button away: without it nobody can click "Revert".
         for index in profiles.indices {

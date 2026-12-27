@@ -1,5 +1,5 @@
-import AppKit
 import AW620MKit
+import AppKit
 import SwiftUI
 
 /// Opens the settings window with AppKit.
@@ -83,7 +83,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         guard mouseMonitor == nil else { return }
         mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseUp]) { [weak self] event in
             guard let self, event.window == self.window, self.selection.tab == .buttons,
-                  let button = ButtonID(eventButtonNumber: event.buttonNumber) else { return event }
+                let button = ButtonID(eventButtonNumber: event.buttonNumber)
+            else { return event }
             if event.type == .otherMouseDown {
                 self.selection.button = button
                 self.state.pressedButton = button

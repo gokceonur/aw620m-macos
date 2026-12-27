@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import AW620MKit
 
 @Suite struct SettingsStoreTests {

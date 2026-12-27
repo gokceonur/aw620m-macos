@@ -30,9 +30,9 @@ public struct DeviceInformation: Sendable, Hashable {
     public static func parse(_ bytes: [UInt8]) -> DeviceInformation? {
         typealias O = ProtocolConstants.DeviceInfoOffset
         guard bytes.count >= 36,
-              bytes[ProtocolConstants.Offset.family] == ProtocolConstants.Family.get,
-              bytes[ProtocolConstants.Offset.sub] == ProtocolConstants.Sub.deviceInformation,
-              bytes[ProtocolConstants.Offset.replyStatus] != ProtocolConstants.replyFailed
+            bytes[ProtocolConstants.Offset.family] == ProtocolConstants.Family.get,
+            bytes[ProtocolConstants.Offset.sub] == ProtocolConstants.Sub.deviceInformation,
+            bytes[ProtocolConstants.Offset.replyStatus] != ProtocolConstants.replyFailed
         else { return nil }
         func version(at offset: Int) -> String {
             bytes[offset..<(offset + 4)].map { String($0, radix: 16, uppercase: true) }.joined(separator: ".")
@@ -70,9 +70,9 @@ public struct ButtonMap: Sendable, Hashable {
 
     public static func parse(_ bytes: [UInt8]) -> ButtonMap? {
         guard bytes.count >= ProtocolConstants.Offset.payload + ProtocolConstants.buttonMapLength,
-              bytes[ProtocolConstants.Offset.family] == ProtocolConstants.Family.get,
-              bytes[ProtocolConstants.Offset.sub] == ProtocolConstants.Sub.buttonMap,
-              bytes[ProtocolConstants.Offset.replyStatus] != ProtocolConstants.replyFailed
+            bytes[ProtocolConstants.Offset.family] == ProtocolConstants.Family.get,
+            bytes[ProtocolConstants.Offset.sub] == ProtocolConstants.Sub.buttonMap,
+            bytes[ProtocolConstants.Offset.replyStatus] != ProtocolConstants.replyFailed
         else { return nil }
         let start = ProtocolConstants.Offset.payload
         return ButtonMap(functionCodes: Array(bytes[start..<(start + ProtocolConstants.buttonMapLength)]), raw: bytes)
@@ -102,8 +102,8 @@ public struct ButtonEvent: Sendable, Hashable {
 
     public static func parse(_ bytes: [UInt8]) -> ButtonEvent? {
         guard bytes.count >= 14,
-              bytes[ProtocolConstants.Offset.family] == ProtocolConstants.Family.get,
-              bytes[ProtocolConstants.Offset.sub] == ProtocolConstants.Sub.buttonEvent
+            bytes[ProtocolConstants.Offset.family] == ProtocolConstants.Family.get,
+            bytes[ProtocolConstants.Offset.sub] == ProtocolConstants.Sub.buttonEvent
         else { return nil }
         if ProtocolConstants.dpiUpMarkers.contains(bytes[12]) {
             return ButtonEvent(kind: .dpiUp, raw: bytes)
@@ -128,8 +128,8 @@ public struct RFLinkReport: Sendable, Hashable {
 
     public static func parse(_ bytes: [UInt8]) -> RFLinkReport? {
         guard bytes.count > ProtocolConstants.Offset.payload,
-              bytes[ProtocolConstants.Offset.family] == ProtocolConstants.Family.get,
-              bytes[ProtocolConstants.Offset.sub] == ProtocolConstants.Sub.rfLink
+            bytes[ProtocolConstants.Offset.family] == ProtocolConstants.Family.get,
+            bytes[ProtocolConstants.Offset.sub] == ProtocolConstants.Sub.rfLink
         else { return nil }
         return RFLinkReport(isLinked: bytes[ProtocolConstants.Offset.payload] == ProtocolConstants.rfLinkedMarker, raw: bytes)
     }

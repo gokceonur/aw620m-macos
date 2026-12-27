@@ -139,37 +139,45 @@ struct KeyPreset: Identifiable {
     }
 
     static let groups: [Group] = [
-        Group(title: "Editing", presets: [
-            KeyPreset("Copy", "doc.on.doc", 0x06, .leftCommand),
-            KeyPreset("Paste", "doc.on.clipboard", 0x19, .leftCommand),
-            KeyPreset("Cut", "scissors", 0x1B, .leftCommand),
-            KeyPreset("Select all", "selection.pin.in.out", 0x04, .leftCommand),
-            KeyPreset("Undo", "arrow.uturn.left", 0x1D, .leftCommand),
-            KeyPreset("Redo", "arrow.uturn.right", 0x1D, [.leftShift, .leftCommand]),
-        ]),
-        Group(title: "Windows and tabs", presets: [
-            KeyPreset("New tab", "plus.square.on.square", 0x17, .leftCommand),
-            KeyPreset("Reopen tab", "arrow.uturn.up.square", 0x17, [.leftShift, .leftCommand]),
-            KeyPreset("Close", "xmark.square", 0x1A, .leftCommand),
-            KeyPreset("Minimize", "minus.square", 0x10, .leftCommand),
-            KeyPreset("Hide app", "eye.slash", 0x0B, .leftCommand),
-            KeyPreset("Full screen", "arrow.up.left.and.arrow.down.right", 0x09, [.leftControl, .leftCommand]),
-        ]),
-        Group(title: "macOS", presets: [
-            KeyPreset("Mission Control", "rectangle.3.group", 0x52, .leftControl),
-            KeyPreset("App windows", "macwindow.on.rectangle", 0x51, .leftControl),
-            KeyPreset("Space left", "arrow.left.square", 0x50, .leftControl),
-            KeyPreset("Space right", "arrow.right.square", 0x4F, .leftControl),
-            KeyPreset("Last app", "arrow.left.arrow.right.square", 0x2B, .leftCommand),
-            KeyPreset("Spotlight", "magnifyingglass", 0x2C, .leftCommand),
-            KeyPreset("Screenshot", "camera.viewfinder", 0x21, [.leftShift, .leftCommand]),
-            KeyPreset("Lock screen", "lock", 0x14, [.leftControl, .leftCommand]),
-        ]),
-        Group(title: "Free keys, for shortcuts in other apps", presets: [
-            // Not F14 and F15: macOS uses them for the brightness of the display.
-            KeyPreset("F13", "keyboard", 0x68), KeyPreset("F16", "keyboard", 0x6B),
-            KeyPreset("F17", "keyboard", 0x6C), KeyPreset("F18", "keyboard", 0x6D),
-        ]),
+        Group(
+            title: "Editing",
+            presets: [
+                KeyPreset("Copy", "doc.on.doc", 0x06, .leftCommand),
+                KeyPreset("Paste", "doc.on.clipboard", 0x19, .leftCommand),
+                KeyPreset("Cut", "scissors", 0x1B, .leftCommand),
+                KeyPreset("Select all", "selection.pin.in.out", 0x04, .leftCommand),
+                KeyPreset("Undo", "arrow.uturn.left", 0x1D, .leftCommand),
+                KeyPreset("Redo", "arrow.uturn.right", 0x1D, [.leftShift, .leftCommand]),
+            ]),
+        Group(
+            title: "Windows and tabs",
+            presets: [
+                KeyPreset("New tab", "plus.square.on.square", 0x17, .leftCommand),
+                KeyPreset("Reopen tab", "arrow.uturn.up.square", 0x17, [.leftShift, .leftCommand]),
+                KeyPreset("Close", "xmark.square", 0x1A, .leftCommand),
+                KeyPreset("Minimize", "minus.square", 0x10, .leftCommand),
+                KeyPreset("Hide app", "eye.slash", 0x0B, .leftCommand),
+                KeyPreset("Full screen", "arrow.up.left.and.arrow.down.right", 0x09, [.leftControl, .leftCommand]),
+            ]),
+        Group(
+            title: "macOS",
+            presets: [
+                KeyPreset("Mission Control", "rectangle.3.group", 0x52, .leftControl),
+                KeyPreset("App windows", "macwindow.on.rectangle", 0x51, .leftControl),
+                KeyPreset("Space left", "arrow.left.square", 0x50, .leftControl),
+                KeyPreset("Space right", "arrow.right.square", 0x4F, .leftControl),
+                KeyPreset("Last app", "arrow.left.arrow.right.square", 0x2B, .leftCommand),
+                KeyPreset("Spotlight", "magnifyingglass", 0x2C, .leftCommand),
+                KeyPreset("Screenshot", "camera.viewfinder", 0x21, [.leftShift, .leftCommand]),
+                KeyPreset("Lock screen", "lock", 0x14, [.leftControl, .leftCommand]),
+            ]),
+        Group(
+            title: "Free keys, for shortcuts in other apps",
+            presets: [
+                // Not F14 and F15: macOS uses them for the brightness of the display.
+                KeyPreset("F13", "keyboard", 0x68), KeyPreset("F16", "keyboard", 0x6B),
+                KeyPreset("F17", "keyboard", 0x6C), KeyPreset("F18", "keyboard", 0x6D),
+            ]),
     ]
 
     static func preset(of key: KeyboardKey) -> KeyPreset? {

@@ -1,12 +1,14 @@
 import Foundation
 import Testing
+
 @testable import AW620MKit
 
 @Suite struct MouseDeviceTests {
     static func statusRule(battery: Int = 60, linked: Bool = true, delay: Duration = .zero, dropFirst: Int = 0) -> FakeTransport.Rule {
-        FakeTransport.Rule("status", matches: { $0[0] == 0xC0 && $0[1] == 0x0A },
-                           replies: { _ in [linked ? FakeTransport.statusReport(battery: battery) : FakeTransport.statusNotLinkedReport()] },
-                           delay: delay, dropFirst: dropFirst)
+        FakeTransport.Rule(
+            "status", matches: { $0[0] == 0xC0 && $0[1] == 0x0A },
+            replies: { _ in [linked ? FakeTransport.statusReport(battery: battery) : FakeTransport.statusNotLinkedReport()] },
+            delay: delay, dropFirst: dropFirst)
     }
 
     static func linkRule(linked: Bool = true) -> FakeTransport.Rule {
@@ -14,13 +16,15 @@ import Testing
     }
 
     static func ackRule(_ family: UInt8 = 0x40, failed: Bool = false, code: UInt8 = 0) -> FakeTransport.Rule {
-        FakeTransport.Rule("ack", matches: { $0[0] == family }, replies: { packet in
-            var reply = [UInt8](repeating: 0, count: 64)
-            reply[0] = packet[0]
-            reply[1] = packet[1]
-            if failed { reply[5] = 0xFA; reply[6] = code }
-            return [reply]
-        })
+        FakeTransport.Rule(
+            "ack", matches: { $0[0] == family },
+            replies: { packet in
+                var reply = [UInt8](repeating: 0, count: 64)
+                reply[0] = packet[0]
+                reply[1] = packet[1]
+                if failed { reply[5] = 0xFA; reply[6] = code }
+                return [reply]
+            })
     }
 
     /// Collects the first `count` events, or times out.
@@ -339,13 +343,14 @@ import Testing
         let subs = await transport.writes.map { [$0[0], $0[1]] }
         // select, two reads, DPI + save, macro row of slot 19 + button + save, three zones, info read.
         let macroSub = ProtocolConstants.Sub.macroSlotBase + ButtonAction.macroSlot(profile: 3, button: .side2) - 1
-        #expect(subs == [
-            [0x40, 0x03], [0xC0, 0x00], [0xC0, 0x02],
-            [0x40, 0x06], [0x40, 0x60],
-            [0x40, macroSub], [0x40, 0x1A], [0x40, 0x60],
-            [0x40, 0x11], [0x40, 0x12], [0x40, 0x13],
-            [0xC0, 0x00],
-        ])
+        #expect(
+            subs == [
+                [0x40, 0x03], [0xC0, 0x00], [0xC0, 0x02],
+                [0x40, 0x06], [0x40, 0x60],
+                [0x40, macroSub], [0x40, 0x1A], [0x40, 0x60],
+                [0x40, 0x11], [0x40, 0x12], [0x40, 0x13],
+                [0xC0, 0x00],
+            ])
         // A second activation finds the mouse in sync: only the select, the reads and the lighting.
         await transport.clearWrites()
         let again = try await device.activateProfile(profile)

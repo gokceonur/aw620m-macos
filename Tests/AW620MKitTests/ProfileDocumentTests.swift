@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+
 @testable import AW620MKit
 
 @Suite struct ProfileDocumentTests {
@@ -19,8 +20,10 @@ import Testing
         #expect(read.profiles[0].settings == profile().settings)
     }
 
-    @Test(arguments: ["", "{}", "[1, 2]", "{\"format\": \"other\", \"version\": 1, \"profiles\": []}",
-                      "{\"format\": \"aw620m-profiles\", \"version\": 1, \"profiles\": []}"])
+    @Test(arguments: [
+        "", "{}", "[1, 2]", "{\"format\": \"other\", \"version\": 1, \"profiles\": []}",
+        "{\"format\": \"aw620m-profiles\", \"version\": 1, \"profiles\": []}",
+    ])
     func otherFilesAreRefused(text: String) {
         #expect(throws: ProfileDocument.ReadError.notAProfile) { try ProfileDocument(data: Data(text.utf8)) }
     }
@@ -63,8 +66,9 @@ import Testing
 }
 
 @Suite struct JSONFileTests {
-    private let file = JSONFile<AppPreferences>(fileURL: FileManager.default.temporaryDirectory
-        .appendingPathComponent("aw620m-tests-\(UUID().uuidString)/preferences.json"))
+    private let file = JSONFile<AppPreferences>(
+        fileURL: FileManager.default.temporaryDirectory
+            .appendingPathComponent("aw620m-tests-\(UUID().uuidString)/preferences.json"))
 
     @Test func anUnreadableFileIsKeptUnderAnotherName() throws {
         try file.save(AppPreferences())

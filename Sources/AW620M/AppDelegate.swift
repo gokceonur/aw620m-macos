@@ -1,5 +1,5 @@
-import AppKit
 import AW620MKit
+import AppKit
 import SwiftUI
 
 @MainActor

@@ -32,7 +32,9 @@ struct LightingTab: View {
                     HStack(alignment: .firstTextBaseline) {
                         PanelNote("The zones differ. The controls show the logo, and a change goes to all three.")
                         Spacer(minLength: Space.small)
-                        Button("Match the logo") { let logo = current; update { $0 = logo } }.buttonStyle(.text).font(.note)
+                        Button("Match the logo") {
+                            let logo = current; update { $0 = logo }
+                        }.buttonStyle(.text).font(.note)
                     }
                 }
             }
@@ -181,7 +183,9 @@ private struct ColorRow: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Self.swatches, id: \.name) { swatch in
-                Button { onChange(swatch.color) } label: {
+                Button {
+                    onChange(swatch.color)
+                } label: {
                     Circle()
                         .fill(Color(swatch.color))
                         .overlay(Circle().strokeBorder(.primary.opacity(0.15)))
@@ -207,10 +211,13 @@ private struct ColorRow: View {
                 .onSubmit(commit)
                 .onChange(of: isHexFocused) { _, focused in if !focused { commit() } }
                 .accessibilityLabel("Hex color")
-            ColorPicker("Custom color", selection: Binding(
-                get: { Color(color) },
-                set: { if let rgb = RGB($0), rgb != color { onChange(rgb) } }
-            ), supportsOpacity: false)
+            ColorPicker(
+                "Custom color",
+                selection: Binding(
+                    get: { Color(color) },
+                    set: { if let rgb = RGB($0), rgb != color { onChange(rgb) } }
+                ), supportsOpacity: false
+            )
             .labelsHidden()
         }
         .onAppear { hex = color.hexString }
@@ -246,7 +253,9 @@ private struct LookSection: View {
                 ForEach(saved) { look in
                     tile(look)
                         .contextMenu {
-                            Button("Rename…") { newName = look.name; renamed = look }
+                            Button("Rename…") {
+                                newName = look.name; renamed = look
+                            }
                             Button("Delete", role: .destructive) { delete(look) }
                         }
                         .accessibilityAction(named: "Delete") { delete(look) }
@@ -256,9 +265,10 @@ private struct LookSection: View {
                     coordinator.updatePreferences { $0.savedLooks.append(look) }
                 }
             }
-            PanelNote(saved.isEmpty
-                ? "The mouse shows every change at once. Apply stores it in the profile."
-                : "The mouse shows every change at once. Right-click one of your looks to rename or delete it.")
+            PanelNote(
+                saved.isEmpty
+                    ? "The mouse shows every change at once. Apply stores it in the profile."
+                    : "The mouse shows every change at once. Right-click one of your looks to rename or delete it.")
         }
         .alert("Rename this look", isPresented: Binding(get: { renamed != nil }, set: { if !$0 { renamed = nil } }), presenting: renamed) { look in
             TextField("Name", text: $newName)

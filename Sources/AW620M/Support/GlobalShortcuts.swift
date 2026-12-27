@@ -38,14 +38,16 @@ final class GlobalShortcuts {
     private func installHandler() {
         guard handler == nil else { return }
         var pressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetEventDispatcherTarget(), { _, event, context in
-            var id = EventHotKeyID()
-            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
-            guard let context, id.signature == GlobalShortcuts.signature else { return OSStatus(eventNotHandledErr) }
-            let slot = Int(id.id)
-            // Carbon delivers hot keys on the main thread.
-            MainActor.assumeIsolated { Unmanaged<GlobalShortcuts>.fromOpaque(context).takeUnretainedValue().onPress(slot) }
-            return noErr
-        }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), &handler)
+        InstallEventHandler(
+            GetEventDispatcherTarget(),
+            { _, event, context in
+                var id = EventHotKeyID()
+                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+                guard let context, id.signature == GlobalShortcuts.signature else { return OSStatus(eventNotHandledErr) }
+                let slot = Int(id.id)
+                // Carbon delivers hot keys on the main thread.
+                MainActor.assumeIsolated { Unmanaged<GlobalShortcuts>.fromOpaque(context).takeUnretainedValue().onPress(slot) }
+                return noErr
+            }, 1, &pressed, Unmanaged.passUnretained(self).toOpaque(), &handler)
     }
 }

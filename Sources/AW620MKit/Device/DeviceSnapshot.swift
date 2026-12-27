@@ -31,7 +31,7 @@ public struct DeviceSnapshot: Sendable, Hashable {
             guard let action = stored?.buttons[button] else { continue }
             switch action {
             case .keyboard where code == ButtonAction.macroSlot(profile: settings.profileIndex, button: button),
-                 .media where code == ButtonAction.macroSlot(profile: settings.profileIndex, button: button):
+                .media where code == ButtonAction.macroSlot(profile: settings.profileIndex, button: button):
                 result.buttons[button] = action
             case .mouse where code == ButtonFunctionCode.redefinedKey:
                 result.buttons[button] = action

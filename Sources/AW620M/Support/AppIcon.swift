@@ -1,5 +1,5 @@
-import AppKit
 import AW620MKit
+import AppKit
 import SwiftUI
 
 /// The app icon, drawn with the same artwork as the settings window. `scripts/make-icon.sh` writes
@@ -10,7 +10,8 @@ enum AppIcon {
         let renderer = ImageRenderer(content: AppIconView())
         renderer.scale = 1
         guard let image = renderer.cgImage,
-              let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+            let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { return }
         try? data.write(to: url)
     }
 }

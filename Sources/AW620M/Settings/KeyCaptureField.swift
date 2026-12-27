@@ -1,5 +1,5 @@
-import AppKit
 import AW620MKit
+import AppKit
 import SwiftUI
 
 /// A control that records the next key press as a HID usage plus modifiers.

@@ -78,7 +78,9 @@ private struct ProfileTitle: View {
                     .onExitCommand { isRenaming = false }
                     .onChange(of: isFocused) { _, focused in if !focused, isRenaming { commit() } }
             } else {
-                Button { isRenaming = true } label: {
+                Button {
+                    isRenaming = true
+                } label: {
                     Text(displayName)
                         .lineLimit(1)
                         .underline(isHovered, pattern: .dot, color: .white.opacity(0.5))

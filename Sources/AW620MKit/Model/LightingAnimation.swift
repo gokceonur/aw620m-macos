@@ -39,14 +39,15 @@ public struct LightSample: Sendable, Hashable {
 public enum LightingAnimation {
     /// Seconds for one full cycle of an effect.
     public static func period(of effect: LightingEffect, tempo: LightingTempo) -> Double {
-        let base: Double = switch effect {
-        case .breathing: 4
-        case .morphing: 5
-        case .pulse: 1.6
-        case .spectrum: 9
-        case .colorWave: 5
-        case .off, .color, .staticDefaultBlue: 1
-        }
+        let base: Double =
+            switch effect {
+            case .breathing: 4
+            case .morphing: 5
+            case .pulse: 1.6
+            case .spectrum: 9
+            case .colorWave: 5
+            case .off, .color, .staticDefaultBlue: 1
+            }
         return switch tempo {
         case .low: base * 1.6
         case .medium: base

@@ -10,8 +10,12 @@ struct MenuBarLabel: View {
         switch state.connection {
         case .linked:
             if let text {
-                Label { Text(text) } icon: { Image(systemName: BatterySymbol.linked) }
-                    .labelStyle(.titleAndIcon)
+                Label {
+                    Text(text)
+                } icon: {
+                    Image(systemName: BatterySymbol.linked)
+                }
+                .labelStyle(.titleAndIcon)
             } else {
                 Image(systemName: BatterySymbol.linked).accessibilityLabel("Mouse connected")
             }

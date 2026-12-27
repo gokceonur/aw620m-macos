@@ -30,9 +30,10 @@ public struct JSONFile<Value: Codable & Sendable>: Sendable {
     @discardableResult
     public func setAside(at date: Date = Date()) throws -> URL? {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
-        let stamp = date.formatted(.verbatim(
-            "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
-            timeZone: .current, calendar: Calendar(identifier: .gregorian)))
+        let stamp = date.formatted(
+            .verbatim(
+                "\(year: .defaultDigits)-\(month: .twoDigits)-\(day: .twoDigits) \(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits).\(second: .twoDigits)",
+                timeZone: .current, calendar: Calendar(identifier: .gregorian)))
         let name = fileURL.deletingPathExtension().lastPathComponent
         let target = fileURL.deletingLastPathComponent().appendingPathComponent("\(name) (unreadable \(stamp)).json")
         try FileManager.default.moveItem(at: fileURL, to: target)

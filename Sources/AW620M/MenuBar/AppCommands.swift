@@ -76,10 +76,13 @@ private struct ProfileItems: View {
 
     var body: some View {
         ForEach(state.library.profiles) { profile in
-            Toggle(profile.displayName, isOn: Binding(
-                get: { profile.slot == state.library.activeSlot },
-                set: { _ in Task { await coordinator.selectProfile(profile.slot) } }
-            ))
+            Toggle(
+                profile.displayName,
+                isOn: Binding(
+                    get: { profile.slot == state.library.activeSlot },
+                    set: { _ in Task { await coordinator.selectProfile(profile.slot) } }
+                )
+            )
             .keyboardShortcut(KeyEquivalent(Character("\(profile.slot)")))
             .disabled(!state.isReady)
         }
