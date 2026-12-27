@@ -3,10 +3,17 @@ import Testing
 
 @testable import AW620MKit
 
+/// A folder for one test. It goes away with the test.
+final class TemporaryFolder {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("aw620m-tests-\(UUID().uuidString)")
+    deinit { try? FileManager.default.removeItem(at: url) }
+}
+
 @Suite struct SettingsStoreTests {
+    private let folder = TemporaryFolder()
+
     private func temporaryStore() -> SettingsStore {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("aw620m-tests-\(UUID().uuidString)")
-        return SettingsStore(fileURL: dir.appendingPathComponent("settings.json"))
+        SettingsStore(fileURL: folder.url.appendingPathComponent("settings.json"))
     }
 
     @Test func missingFileLoadsNil() throws {

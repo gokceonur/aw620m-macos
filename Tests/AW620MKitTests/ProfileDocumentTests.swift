@@ -66,9 +66,8 @@ import Testing
 }
 
 @Suite struct JSONFileTests {
-    private let file = JSONFile<AppPreferences>(
-        fileURL: FileManager.default.temporaryDirectory
-            .appendingPathComponent("aw620m-tests-\(UUID().uuidString)/preferences.json"))
+    private let folder = TemporaryFolder()
+    private var file: JSONFile<AppPreferences> { JSONFile(fileURL: folder.url.appendingPathComponent("preferences.json")) }
 
     @Test func anUnreadableFileIsKeptUnderAnotherName() throws {
         try file.save(AppPreferences())
