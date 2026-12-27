@@ -10,12 +10,29 @@ public struct AppPreferences: Sendable, Hashable, Codable {
     /// Show the DPI stage or the profile on screen when it changes on the mouse.
     public var showsOverlay: Bool
     public var warnsAboutLowBattery: Bool
+    public var menuBarItem: MenuBarItem
+    /// ⌃⌥1 … ⌃⌥5 select a profile while any app is in front. Off until the user asks for it, because
+    /// these keys are taken away from every other app.
+    public var usesGlobalShortcuts: Bool
+    /// Looks that the user saved, oldest first.
+    public var savedLooks: [LightingLook]
 
-    public init(isAutomationEnabled: Bool = true, rules: [ProfileRule] = [], showsOverlay: Bool = true, warnsAboutLowBattery: Bool = true) {
+    /// What the menu bar shows next to the mouse symbol.
+    public enum MenuBarItem: String, Sendable, Codable, CaseIterable {
+        case symbol, battery, batteryAndDPI
+    }
+
+    public init(
+        isAutomationEnabled: Bool = true, rules: [ProfileRule] = [], showsOverlay: Bool = true, warnsAboutLowBattery: Bool = true,
+        menuBarItem: MenuBarItem = .battery, usesGlobalShortcuts: Bool = false, savedLooks: [LightingLook] = []
+    ) {
         self.isAutomationEnabled = isAutomationEnabled
         self.rules = rules
         self.showsOverlay = showsOverlay
         self.warnsAboutLowBattery = warnsAboutLowBattery
+        self.menuBarItem = menuBarItem
+        self.usesGlobalShortcuts = usesGlobalShortcuts
+        self.savedLooks = savedLooks
     }
 
     /// Missing keys take their default, so that a file of an older version still loads.
@@ -26,6 +43,9 @@ public struct AppPreferences: Sendable, Hashable, Codable {
         rules = try container.decodeIfPresent([ProfileRule].self, forKey: .rules) ?? defaults.rules
         showsOverlay = try container.decodeIfPresent(Bool.self, forKey: .showsOverlay) ?? defaults.showsOverlay
         warnsAboutLowBattery = try container.decodeIfPresent(Bool.self, forKey: .warnsAboutLowBattery) ?? defaults.warnsAboutLowBattery
+        menuBarItem = try container.decodeIfPresent(MenuBarItem.self, forKey: .menuBarItem) ?? defaults.menuBarItem
+        usesGlobalShortcuts = try container.decodeIfPresent(Bool.self, forKey: .usesGlobalShortcuts) ?? defaults.usesGlobalShortcuts
+        savedLooks = try container.decodeIfPresent([LightingLook].self, forKey: .savedLooks) ?? defaults.savedLooks
         rules.removeAll { !ProfileLibrary.slots.contains($0.slot) }
     }
 
@@ -36,30 +56,5 @@ public struct AppPreferences: Sendable, Hashable, Codable {
         } else {
             rules.append(rule)
         }
-    }
-}
-
-/// One `Codable` value in one JSON file.
-public struct JSONFile<Value: Codable & Sendable>: Sendable {
-    public let fileURL: URL
-
-    public init(fileURL: URL) {
-        self.fileURL = fileURL
-    }
-
-    /// Nil when the file does not exist. Throws when it cannot be read.
-    public func load() throws -> Value? {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(Value.self, from: Data(contentsOf: fileURL))
-    }
-
-    public func save(_ value: Value) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try encoder.encode(value).write(to: fileURL, options: .atomic)
     }
 }
