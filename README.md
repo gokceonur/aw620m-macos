@@ -11,24 +11,42 @@ dongle or the USB cable) directly over HID, with no third-party dependencies.
 - **Shows the mouse as it is.** The settings window is built around a drawing of the mouse that runs
   the same light effects. Click a button or a light on it to change it.
 - **Five profiles**, one per onboard slot, each with its own name, DPI, polling rate, colors and
-  buttons. Switch in the menu bar (⌘1…⌘5 while it is open), with a button of the mouse, or by app.
+  buttons. Switch in the menu bar (⌘1…⌘5 while it is open), with a button of the mouse, by app, or
+  with ⌃⌥1…⌃⌥5 from anywhere (off until you turn it on).
 - **Profiles by app.** Give an app a profile. The mouse takes it while the app is in front and goes
   back afterwards. A profile you pick yourself always wins.
 - **DPI and polling rate**, with five stages. A short note on screen names the stage when you press
   the DPI button, also above full-screen apps.
-- **Lighting** for the logo, the side strip and the scroll wheel: eight effects and a few ready looks.
+- **Lighting** for the logo, the side strip and the scroll wheel: eight effects, a few ready looks,
+  and your own looks.
 - **Buttons** can send a mouse click, a keyboard shortcut or a media key, or change DPI and profile.
-- **Battery** in the menu bar, with a chart of the last two weeks, an estimate of the time left and a
-  warning at 20% and 10%.
+- **Nothing gets lost.** Undo and redo for every change (⌘Z, ⇧⌘Z). Changes that you did not apply stay
+  with their profile when you switch, and after a restart.
+- **Files.** Export one profile to share it, or all five as a backup. The mouse cannot report its
+  light and its keyboard keys, so a file is the only way to bring them to another Mac.
+- **Battery** in the menu bar, with a chart of up to 30 days, the use per day, an estimate of the time
+  left and a warning at 20% and 10%.
 
 | Lighting | DPI |
 |---|---|
 | ![Lighting tab](docs/images/lighting.png) | ![DPI tab](docs/images/dpi.png) |
 | **Mouse and battery** | **Menu bar** |
-| ![Mouse tab with the battery chart](docs/images/mouse.png) | <img src="docs/images/popover.png" width="312" alt="Menu bar popover"> |
+| ![Mouse tab with the battery chart](docs/images/mouse.png) | <img src="docs/images/popover.png" width="320" alt="Menu bar popover"> |
 
 The pictures show the demo. The light effects in the window are a preview: the speed and the curves
 of the firmware are not known, so the drawing and the mouse do not run in step.
+
+### Links
+
+Other programs can switch profiles with a link, for example from Shortcuts, a Stream Deck or a script
+(`open aw620m://profile/2`). A link never changes or deletes a setting.
+
+| Link | What it does |
+|---|---|
+| `aw620m://profile/1` … `/5` | selects that profile |
+| `aw620m://profile/next`, `aw620m://profile/previous` | goes one profile further or back |
+| `aw620m://dpi/1` … `/5` | uses that DPI stage |
+| `aw620m://settings`, `aw620m://settings/lighting` | opens the window, at a section |
 
 ## Requirements
 
@@ -42,9 +60,10 @@ of the firmware are not known, so the drawing and the mouse do not run in step.
 ```sh
 swift build                      # library, app and probe tool
 swift test                       # unit tests (no hardware needed)
+scripts/check.sh                 # style, build and tests in one go
 swift run AW620M --demo          # the app with a fake mouse, no permission prompt
                                  # (`--show-settings` opens the window, `--tab buttons` picks a tab;
-                                 #  Sources/AW620M/Support/DemoScript.swift lists the other options)
+                                 #  Sources/AW620M/Demo/DemoScript.swift lists the other options)
 scripts/run.sh                   # bundle + sign + launch the real app
 swift run hidprobe list          # which HID interfaces macOS sees
 ```
