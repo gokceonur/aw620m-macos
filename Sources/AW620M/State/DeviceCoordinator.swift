@@ -1,76 +1,53 @@
 import AppKit
 import AW620MKit
 import Foundation
-import ServiceManagement
 
-/// Bridges `MouseDevice` events into `DeviceState` and turns UI intents into device calls.
+/// Bridges `MouseDevice` events into `DeviceState` and turns what the user wants into device calls.
 ///
-/// Sync policy (`docs/architecture.md`): actions that only change RAM-like state on the mouse
-/// (active DPI stage, profile selection, lighting preview) are written immediately; everything
-/// that lands in onboard memory (DPI values, polling rate, button map, saved lighting) waits for
-/// an explicit Apply, which writes the diff and saves once per area.
+/// This file holds the connection and the reading. `DeviceCoordinator+Editing.swift` changes the
+/// draft and applies it; `DeviceCoordinator+Profiles.swift` switches between the five profiles.
 ///
-/// Profiles: the app keeps one `MouseProfile` per onboard slot in `state.library`. The draft always
-/// edits the active profile. Switching a profile makes the mouse match the stored profile
-/// (`MouseDevice.activateProfile`); connecting to a mouse that is already on the active slot only
-/// reads, and what the mouse reports wins.
+/// Sync policy (`docs/architecture.md`): the active DPI stage, the profile and the light are written
+/// at once. DPI values, polling rate and buttons wait for Apply, which writes the difference and
+/// saves once per area, because every write may wear the memory of the mouse.
 @MainActor
 final class DeviceCoordinator {
     let state: DeviceState
-    private let device: MouseDevice
-    private let store: SettingsStore
-    private let preferencesFile: JSONFile<AppPreferences>
-    private let batteryFile: JSONFile<BatteryHistory>
+    let device: MouseDevice
+    let files: DataFolder
+    let previews: LightingPreviewer
     /// Shows a change on screen that was not made in the app's own windows. Set by `AppDelegate`.
     var showOverlay: ((OverlayMessage) -> Void)?
-    private let automationDelay: Duration
-    private var automationTask: Task<Void, Never>?
+    /// Called after the user changed a preference. Set by `AppDelegate`.
+    var preferencesChanged: ((AppPreferences) -> Void)?
+
+    let automationDelay: Duration
+    var automationTask: Task<Void, Never>?
+    /// Profile steps asked for by button presses that were not carried out yet.
+    var pendingProfileSteps = 0
+    var profileStepTask: Task<Void, Never>?
+    var saveEditsTask: Task<Void, Never>?
     private var eventTask: Task<Void, Never>?
     private var permissionPollTask: Task<Void, Never>?
-    /// One debounce task per zone, so that writing three zones at once does not cancel two of them.
-    private var lightingPreviewTasks: [LightingZone: Task<Void, Never>] = [:]
-    /// The light that the app last wrote per zone. It differs from the draft when the mouse slept
-    /// during an edit; `showDraftLighting` then catches up.
-    private var shownLighting: [LightingZone: LightingSetting] = [:]
-    /// Profile steps asked for by button presses that were not carried out yet.
-    private var pendingProfileSteps = 0
-    private var profileStepTask: Task<Void, Never>?
 
     /// - Parameter automationDelay: How long an app must stay in front before its profile is selected.
     ///   Each switch writes to the mouse, so passing through apps with ⌘Tab must not cause one.
-    init(state: DeviceState, transport: any HIDTransport, policy: RetryPolicy = .default, store: SettingsStore? = nil, automationDelay: Duration = .milliseconds(700)) {
+    init(state: DeviceState, transport: any HIDTransport, policy: RetryPolicy = .default, files: DataFolder, automationDelay: Duration = .milliseconds(700)) {
         self.state = state
+        self.files = files
         self.automationDelay = automationDelay
-        self.device = MouseDevice(transport: transport, policy: policy)
-        if let store {
-            self.store = store
-        } else if state.isDemo {
-            // `AW620M_DEMO_STORE` names another folder, for a demo with prepared profiles.
-            let folder = ProcessInfo.processInfo.environment["AW620M_DEMO_STORE"].map { URL(fileURLWithPath: $0, isDirectory: true) }
-                ?? FileManager.default.temporaryDirectory.appendingPathComponent("AW620M-demo")
-            self.store = SettingsStore(fileURL: folder.appendingPathComponent("settings.json"))
-        } else {
-            self.store = .standard()
-        }
-        let folder = self.store.fileURL.deletingLastPathComponent()
-        preferencesFile = JSONFile(fileURL: folder.appendingPathComponent("preferences.json"))
-        batteryFile = JSONFile(fileURL: folder.appendingPathComponent("battery.json"))
-        do {
-            if let stored = try self.store.load() {
-                state.library = stored
-            }
-        } catch {
-            state.lastError = "Could not read settings.json: \(error)"
-        }
-        do {
-            state.preferences = try preferencesFile.load() ?? AppPreferences()
-        } catch {
-            state.lastError = "Could not read preferences.json: \(error)"
-        }
-        // A lost battery history only costs the chart; it fills up again.
-        state.batteryHistory = state.isDemo ? .demo() : ((try? batteryFile.load()) ?? BatteryHistory())
+        device = MouseDevice(transport: transport, policy: policy)
+        previews = LightingPreviewer(device: device)
+        let contents = files.load()
+        state.library = contents.library
+        state.preferences = contents.preferences
+        state.batteryHistory = state.isDemo ? .demo() : contents.battery
+        state.isFirstLaunch = contents.isNew
+        state.problem = contents.problem
+        state.heldEdits = contents.edits
         state.draft = Self.editable(state.library.active)
-        refreshLaunchAtLogin()
+        restoreEdits()
+        previews.onFailure = { [weak self] in self?.report($0, while: .showingLight) }
     }
 
     // MARK: Lifecycle
@@ -80,14 +57,10 @@ final class DeviceCoordinator {
             state.permission = InputMonitoringPermission.check()
             if state.permission == .denied {
                 state.connection = .permissionDenied
-                startPermissionPolling()
+                pollPermission()
                 return
             }
         }
-        await startDevice()
-    }
-
-    private func startDevice() async {
         eventTask?.cancel()
         let events = await device.events()
         eventTask = Task { [weak self] in
@@ -99,15 +72,17 @@ final class DeviceCoordinator {
         do {
             try await device.start()
         } catch {
-            state.connection = .error(String(describing: error))
+            Log.mouse.error("start: \(String(describing: error), privacy: .public)")
+            state.connection = .error
         }
     }
 
     func stop() async {
+        saveEdits()
         permissionPollTask?.cancel()
         permissionPollTask = nil
         automationTask?.cancel()
-        cancelLightingPreviews()
+        previews.cancel()
         await device.stop()
         eventTask?.cancel()
         eventTask = nil
@@ -118,10 +93,7 @@ final class DeviceCoordinator {
         await device.stop()
         eventTask?.cancel()
         state.connection = .noDongle
-        state.batteryPercent = nil
-        state.deviceInfo = nil
-        state.deviceSettings = nil
-        state.deviceInformation = nil
+        forgetMouse()
         await start()
     }
 
@@ -129,10 +101,40 @@ final class DeviceCoordinator {
         await device.refreshLinkAndStatus()
     }
 
-    // MARK: Settings sync
+    private func forgetMouse() {
+        previews.cancel()
+        state.pressedButton = nil
+        state.batteryPercent = nil
+        state.isCharging = false
+        state.deviceInfo = nil
+        state.deviceInformation = nil
+        state.deviceSettings = nil
+    }
 
-    /// The settings of a profile with all three lighting zones present, as the tabs expect.
-    private static func editable(_ profile: MouseProfile) -> MouseSettings {
+    // MARK: Problems
+
+    func report(_ error: any Error, while activity: Problem.Activity) {
+        Log.mouse.error("\(String(describing: activity), privacy: .public): \(String(describing: error), privacy: .public)")
+        state.problem = Problem(error, while: activity)
+    }
+
+    /// A read that nobody asked for failed. While the mouse is away that is expected.
+    private func reportInBackground(_ error: any Error) {
+        if let error = error as? DeviceError, error.meansMouseIsAway {
+            Log.mouse.info("read skipped: \(error, privacy: .public)")
+        } else {
+            report(error, while: .readingMouse)
+        }
+    }
+
+    func clearProblem() {
+        if state.problem?.staysUntilDismissed != true { state.problem = nil }
+    }
+
+    // MARK: Reading
+
+    /// The settings of a profile with all three lighting zones present, as the editor expects.
+    static func editable(_ profile: MouseProfile) -> MouseSettings {
         var settings = profile.settings
         let defaults = MouseProfile.factoryDefault(slot: profile.slot).settings.lighting
         for zone in LightingZone.allCases where settings.lighting[zone] == nil {
@@ -141,7 +143,7 @@ final class DeviceCoordinator {
         return settings
     }
 
-    private var isBusy: Bool {
+    var isBusy: Bool {
         state.isLoadingSettings || state.isApplying || state.switchingToSlot != nil
     }
 
@@ -172,28 +174,15 @@ final class DeviceCoordinator {
                 state.draft = state.draft.rebased(from: base, onto: Self.editable(profile))
                 showDraftLighting()
                 state.lastSyncDate = Date()
-                state.lastError = nil
-                persistLibrary()
+                clearProblem()
+                saveLibrary()
             }
         } catch {
-            state.lastError = String(describing: error)
+            reportInBackground(error)
         }
         state.isLoadingSettings = false
-        if let slotToFollow {
-            await followMouse(to: slotToFollow)
-        }
-        await carryOutAutomation()
-    }
-
-    /// The mouse is on another slot than the app thought: a button with "Next profile", another
-    /// tool, or a switch by the automation that was interrupted halfway.
-    private func followMouse(to slot: Int) async {
-        if slot != state.pendingAutomationSlot {
-            state.automation.userSelectedProfile()
-        }
-        state.pendingAutomationSlot = nil
-        await activateProfile(slot)
-        if state.library.activeSlot == slot { announceProfile() }
+        if let slotToFollow { await followMouse(to: slotToFollow) }
+        await selectPendingProfile()
     }
 
     /// Re-reads only the device information block. Cheap: used after a button notification and after
@@ -216,104 +205,25 @@ final class DeviceCoordinator {
             state.draft.dpi.activeIndex = info.dpi.activeIndex
             if state.library.active.settings.dpi.activeIndex != info.dpi.activeIndex {
                 state.library.active.settings.dpi.activeIndex = info.dpi.activeIndex
-                persistLibrary()
+                saveLibrary()
             }
             if stageChanged, state.preferences.showsOverlay {
                 showOverlay?(.dpiStage(index: info.dpi.activeIndex, value: info.dpi.activeValue, accent: state.accentColor))
             }
         } catch {
-            state.lastError = String(describing: error)
+            reportInBackground(error)
         }
-        await carryOutAutomation()
+        await selectPendingProfile()
     }
 
-    // MARK: Write-through intents
+    // MARK: Files
 
-    func selectDPIStage(_ index: Int) async {
-        guard state.isLinked else {
-            // Nothing to write to yet. The choice stays in the draft, for Apply.
-            state.draft.dpi.activeIndex = index
-            return
-        }
+    func saveLibrary() {
         do {
-            try await device.selectDPIStage(index)
-            state.deviceSettings?.dpi.activeIndex = index
-            state.draft.dpi.activeIndex = index
-            state.library.active.settings.dpi.activeIndex = index
-            state.lastError = nil
-            persistLibrary()
+            try files.settings.save(state.library)
         } catch {
-            state.lastError = String(describing: error)
+            report(error, while: .saving)
         }
-    }
-
-    /// Switches to another profile. Edits that were not applied are dropped; the lighting that was
-    /// previewed for the old profile is written again from the library when it becomes active.
-    func selectProfile(_ slot: Int) async {
-        state.automation.userSelectedProfile()
-        state.pendingAutomationSlot = nil
-        guard slot != state.library.activeSlot else { return }
-        await activateProfile(slot)
-    }
-
-    private func activateProfile(_ slot: Int) async {
-        guard ProfileLibrary.slots.contains(slot), !isBusy else { return }
-        cancelLightingPreviews()
-        state.switchingToSlot = slot
-        defer { state.switchingToSlot = nil }
-        do {
-            let activation = try await device.activateProfile(state.library[slot])
-            var profile = state.library[slot]
-            profile.settings = activation.settings
-            profile.isSynced = true
-            profile.isLightingOnMouse = true
-            state.library[slot] = profile
-            state.library.activeSlot = slot
-            state.deviceInformation = activation.information
-            state.deviceSettings = activation.settings
-            state.draft = Self.editable(profile)
-            shownLighting = activation.settings.lighting
-            state.lastSyncDate = Date()
-            state.lastError = nil
-            persistLibrary()
-        } catch {
-            state.lastError = String(describing: error)
-        }
-    }
-
-    private func announceProfile() {
-        guard state.preferences.showsOverlay else { return }
-        let profile = state.activeProfile
-        showOverlay?(.profile(name: profile.displayName, detail: profile.summary(showing: profile.settings), lighting: profile.settings.lighting, finish: state.finish))
-    }
-
-    // MARK: Automation
-
-    /// Another app came to the front. The app's own windows do not count, so the profile that is
-    /// being edited does not change under the user.
-    func appBecameActive(_ bundleIdentifier: String?) {
-        automationTask?.cancel()
-        guard state.preferences.isAutomationEnabled, !state.preferences.rules.isEmpty else { return }
-        automationTask = Task { [weak self, automationDelay] in
-            try? await Task.sleep(for: automationDelay)
-            guard let self, !Task.isCancelled else { return }
-            let target = self.state.automation.appBecameActive(
-                bundleIdentifier, rules: self.state.preferences.rules, currentSlot: self.state.library.activeSlot)
-            self.state.pendingAutomationSlot = target == self.state.library.activeSlot ? nil : target
-            await self.carryOutAutomation()
-        }
-    }
-
-    /// Selects the profile that the automation asked for, if the mouse can take it now. Called again
-    /// whenever something that was in the way may be gone.
-    private func carryOutAutomation() async {
-        guard let slot = state.pendingAutomationSlot, state.isLinked, state.deviceSettings != nil, !isBusy,
-              !state.hasUnappliedEdits else { return }
-        await activateProfile(slot)
-        // After a failure the slot stays pending; the next status report tries again.
-        guard state.library.activeSlot == slot else { return }
-        if state.pendingAutomationSlot == slot { state.pendingAutomationSlot = nil }
-        announceProfile()
     }
 
     func updatePreferences(_ change: (inout AppPreferences) -> Void) {
@@ -321,237 +231,26 @@ final class DeviceCoordinator {
         change(&updated)
         guard updated != state.preferences else { return }
         state.preferences = updated
-        if !updated.isAutomationEnabled || updated.rules.isEmpty {
-            automationTask?.cancel()
-            state.automation.reset()
-            state.pendingAutomationSlot = nil
-        }
+        if !updated.isAutomationEnabled || updated.rules.isEmpty { stopAutomation() }
         do {
-            try preferencesFile.save(updated)
+            try files.preferences.save(updated)
         } catch {
-            state.lastError = "Could not save preferences.json: \(error)"
+            report(error, while: .saving)
         }
+        preferencesChanged?(updated)
     }
-
-    // MARK: Battery
 
     private func recordBattery(_ status: StatusReport) {
         let previous = state.batteryHistory.lowestSinceCharge
         guard state.batteryHistory.record(percent: status.batteryPercent, isCharging: status.isCharging, at: Date()) else { return }
-        if !state.isDemo { try? batteryFile.save(state.batteryHistory) }
+        if !state.isDemo { try? files.battery.save(state.batteryHistory) }
         if state.preferences.warnsAboutLowBattery, !status.isCharging,
            BatteryHistory.crossedAlertThreshold(from: previous, to: status.batteryPercent) != nil {
             showOverlay?(.lowBattery(percent: status.batteryPercent))
         }
     }
 
-    // MARK: Buttons the app carries out
-
-    /// A button whose function on the mouse is "disabled" was pressed. When the active profile gives
-    /// it an action that the app carries out (`ButtonAction.isHandledByApp`), do it now.
-    private func handlePress(of button: ButtonID) {
-        guard let action = state.library.active.settings.buttons[button], action.isHandledByApp else { return }
-        switch action {
-        case .previousProfile:
-            stepProfile(by: -1)
-        default:
-            break
-        }
-    }
-
-    /// Presses can arrive faster than a profile switch takes, so they are counted and carried out
-    /// one switch at a time: three fast presses move three profiles, in at most three switches.
-    private func stepProfile(by offset: Int) {
-        pendingProfileSteps += offset
-        guard profileStepTask == nil else { return }
-        profileStepTask = Task { [weak self] in
-            while let self, self.pendingProfileSteps != 0 {
-                let steps = self.pendingProfileSteps
-                self.pendingProfileSteps = 0
-                await self.performProfileStep(steps)
-            }
-            self?.profileStepTask = nil
-        }
-    }
-
-    private func performProfileStep(_ steps: Int) async {
-        guard state.deviceSettings != nil, !isBusy else { return }
-        do {
-            // Count from the slot the mouse is on. It can be ahead of the app when a button with the
-            // firmware's "Next profile" was pressed a moment ago.
-            let info = try await device.readDeviceInformation()
-            guard info.isMousePresent else { return }
-            let target = ProfileLibrary.slot(stepping: info.currentProfile, by: steps)
-            state.automation.userSelectedProfile()
-            state.pendingAutomationSlot = nil
-            await activateProfile(target)
-            if state.library.activeSlot == target { announceProfile() }
-        } catch {
-            state.lastError = String(describing: error)
-        }
-    }
-
-    /// Gives every other profile the button assignments of the active profile. The mouse keeps one
-    /// button map per onboard slot, so each profile receives them when it becomes active.
-    func copyButtonsToAllProfiles() {
-        let buttons = state.library.active.settings.buttons
-        for slot in ProfileLibrary.slots where slot != state.library.activeSlot {
-            state.library[slot].settings.buttons = buttons
-        }
-        persistLibrary()
-    }
-
-    func renameProfile(_ slot: Int, to name: String) {
-        guard state.library[slot].name != name else { return }
-        state.library[slot].name = name
-        persistLibrary()
-    }
-
-    /// Loads another profile's settings into the draft of the active profile. The user still has
-    /// to click Apply; the lighting shows on the mouse right away, like every lighting edit.
-    func copySettings(fromSlot slot: Int) {
-        var copy = Self.editable(state.library[slot])
-        copy.profileIndex = state.library.activeSlot
-        copy.dpi.activeIndex = state.draft.dpi.activeIndex
-        state.draft = copy
-        for (zone, setting) in copy.lighting {
-            previewLighting(zone, setting)
-        }
-    }
-
-    /// Shows a lighting change on the mouse without saving it, debounced to one write per 100 ms
-    /// and zone.
-    func previewLighting(_ zone: LightingZone, _ setting: LightingSetting) {
-        lightingPreviewTasks[zone]?.cancel()
-        // Not reachable: the draft still changes, and `showDraftLighting` writes it later.
-        guard state.isLinked else { return }
-        lightingPreviewTasks[zone] = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(100))
-            guard let self, !Task.isCancelled else { return }
-            do {
-                try await self.device.previewLighting(zone, setting)
-                self.shownLighting[zone] = setting
-            } catch DeviceError.notAttached, DeviceError.mouseAsleep {
-                // Same as above: written when the mouse is back.
-            } catch {
-                self.state.lastError = String(describing: error)
-            }
-        }
-    }
-
-    /// Shows the draft's light on a mouse that came back, where it differs from what the mouse shows.
-    private func showDraftLighting() {
-        for (zone, setting) in state.draft.lighting where setting != shownLighting[zone] ?? state.library.active.settings.lighting[zone] {
-            previewLighting(zone, setting)
-        }
-    }
-
-    private func cancelLightingPreviews() {
-        for task in lightingPreviewTasks.values { task.cancel() }
-        lightingPreviewTasks.removeAll()
-    }
-
-    // MARK: Apply / revert
-
-    func applyDraft() async {
-        guard let current = state.deviceSettings else {
-            // No device read yet: keep the draft on disk only.
-            state.library.active.settings = state.draft
-            persistLibrary()
-            return
-        }
-        guard !isBusy else { return }
-        let diff = MouseSettings.diff(from: current, to: state.draft)
-        await write(diff)
-        await carryOutAutomation()
-    }
-
-    private func write(_ diff: MouseSettings.Diff) async {
-        // The mouse can already hold what the draft says while the library does not, for example
-        // after a DPI stage was changed on the mouse. Then only the library needs the update.
-        let written = state.draft
-        state.isApplying = true
-        defer { state.isApplying = false }
-        do {
-            // Write into the profile the mouse is using now. Windows always forces profile 1; a mouse
-            // that never met AWCC runs on profile 0, and forcing 1 would change its look and DPI.
-            let profile = state.deviceInformation?.currentProfile ?? state.library.activeSlot
-            try await device.apply(diff, profileIndex: profile)
-            state.deviceSettings = written
-            shownLighting.merge(diff.lighting) { _, new in new }
-            state.library.active.settings = written
-            // The diff of a profile that was never written holds all three zones, so from here on
-            // the mouse holds the whole profile.
-            state.library.active.isSynced = true
-            state.library.active.isLightingOnMouse = true
-            state.lastSyncDate = Date()
-            state.lastError = nil
-            persistLibrary()
-        } catch {
-            state.lastError = String(describing: error)
-        }
-    }
-
-    func revertDraft() {
-        let previewed = state.draft.lighting
-        // While the mouse is away, the stored profile is the best knowledge about it.
-        var reverted = state.deviceSettings ?? Self.editable(state.library.active)
-        // `current.lighting` is empty while the mouse's look is unknown; fall back to the saved look.
-        reverted.lighting = Self.editable(state.library.active).lighting
-        state.draft = reverted
-        for (zone, setting) in reverted.lighting where previewed[zone] != setting {
-            previewLighting(zone, setting)
-        }
-        Task { await carryOutAutomation() }
-    }
-
-    private func persistLibrary() {
-        do {
-            try store.save(state.library)
-        } catch {
-            state.lastError = "Could not save settings.json: \(error)"
-        }
-    }
-
-    /// Erases the mouse and puts the app's profiles back to their defaults. Names are kept.
-    func factoryReset() async {
-        do {
-            try await device.factoryReset()
-            try? await Task.sleep(for: .milliseconds(500))
-            let names = state.library.profiles.map { ($0.slot, $0.name) }
-            state.library = .factoryDefault
-            shownLighting.removeAll()
-            for (slot, name) in names { state.library[slot].name = name }
-            state.deviceSettings = nil
-            state.draft = Self.editable(state.library.active)
-            persistLibrary()
-            await loadFromDevice()
-        } catch {
-            state.lastError = String(describing: error)
-        }
-    }
-
-    // MARK: Launch at login
-
-    func refreshLaunchAtLogin() {
-        state.launchAtLogin = SMAppService.mainApp.status == .enabled
-    }
-
-    func setLaunchAtLogin(_ enabled: Bool) {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            state.launchAtLoginError = nil
-        } catch {
-            state.launchAtLoginError = "Launch at login needs the bundled app (scripts/run.sh): \(error.localizedDescription)"
-        }
-        refreshLaunchAtLogin()
-    }
-
-    // MARK: Permissions
+    // MARK: Permission
 
     func requestAccess() {
         InputMonitoringPermission.request()
@@ -561,35 +260,33 @@ final class DeviceCoordinator {
         }
     }
 
-    func openSystemSettings() {
+    func openInputMonitoringSettings() {
         NSWorkspace.shared.open(InputMonitoringPermission.settingsURL)
     }
 
     /// Some grants only take effect in a new process.
     func relaunch() {
-        let executable = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
-        let bundle = Bundle.main.bundleURL
         let process = Process()
+        let bundle = Bundle.main.bundleURL
         if bundle.pathExtension == "app" {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             process.arguments = ["-n", bundle.path]
         } else {
-            process.executableURL = executable
+            process.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
             process.arguments = Array(CommandLine.arguments.dropFirst())
         }
         try? process.run()
         NSApp.terminate(nil)
     }
 
-    private func startPermissionPolling() {
+    private func pollPermission() {
         permissionPollTask?.cancel()
         permissionPollTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, !Task.isCancelled else { return }
-                let status = InputMonitoringPermission.check()
-                self.state.permission = status
-                if status == .granted {
+                self.state.permission = InputMonitoringPermission.check()
+                if self.state.permission == .granted {
                     self.permissionPollTask = nil
                     await self.reconnect()
                     return
@@ -605,71 +302,61 @@ final class DeviceCoordinator {
         case .attached(let info):
             state.deviceInfo = info
             state.connection = .waitingForStatus
-            state.lastError = nil
+            clearProblem()
         case .detached:
-            state.pressedButton = nil
-            state.deviceInfo = nil
-            state.deviceInformation = nil
-            state.deviceSettings = nil
-            state.batteryPercent = nil
-            state.isCharging = false
+            forgetMouse()
             if state.connection != .permissionDenied, state.connection != .busyElsewhere {
                 state.connection = .noDongle
             }
         case .status(let status):
             state.batteryPercent = status.batteryPercent
             state.isCharging = status.isCharging
-            state.lastStatusDate = Date()
             state.connection = .linked
             recordBattery(status)
-            if state.deviceSettings == nil {
-                Task { await loadFromDevice() }
-            } else {
-                // The status report arrives about every 30 s: a cheap moment to notice a DPI stage
-                // or profile change that was made on the mouse.
-                Task { await refreshDeviceInformation() }
+            // The status report arrives about every 30 s: a cheap moment to notice a DPI stage or
+            // profile change that was made on the mouse.
+            Task {
+                if state.deviceSettings == nil { await loadFromDevice() } else { await refreshDeviceInformation() }
             }
-        case .link(let linked):
-            if linked {
-                state.connection = .linked
-                if state.deviceSettings == nil {
-                    Task { await loadFromDevice() }
-                }
-            } else {
-                state.connection = .dongleOnlyMouseOff
-                state.pressedButton = nil
-                state.batteryPercent = nil
-                state.isCharging = false
-                state.deviceSettings = nil
-            }
-        case .report(_, let response):
-            switch response {
-            case .buttonEvent(let event):
-                switch event.kind {
-                case .pressed(let button):
-                    state.pressedButton = button
-                    handlePress(of: button)
-                case .dpiUp, .dpiDown, .other:
-                    // The mouse changed something by itself: the DPI stage, or the profile through
-                    // a button with the firmware's "Next profile".
-                    Task { await refreshDeviceInformation() }
-                case .released:
-                    state.pressedButton = nil
-                }
-            default:
-                break
-            }
+        case .link(true):
+            state.connection = .linked
+            if state.deviceSettings == nil { Task { await loadFromDevice() } }
+        case .link(false):
+            state.connection = .dongleOnlyMouseOff
+            state.pressedButton = nil
+            state.batteryPercent = nil
+            state.isCharging = false
+            state.deviceSettings = nil
+        case .report(_, .buttonEvent(let event)):
+            handle(event.kind)
+        case .report:
+            break
         case .openFailed(let error):
+            Log.mouse.error("open: \(error, privacy: .public)")
             switch error {
             case .permissionDenied:
                 state.permission = .denied
                 state.connection = .permissionDenied
-                startPermissionPolling()
+                if !state.isDemo { pollPermission() }
             case .exclusiveAccess:
                 state.connection = .busyElsewhere
             default:
-                state.connection = .error(error.description)
+                state.connection = .error
             }
+        }
+    }
+
+    private func handle(_ event: ButtonEvent.Kind) {
+        switch event {
+        case .pressed(let button):
+            state.pressedButton = button
+            carryOutAction(of: button)
+        case .released:
+            state.pressedButton = nil
+        case .dpiUp, .dpiDown, .other:
+            // The mouse changed something by itself: the DPI stage, or the profile through a button
+            // with the firmware's "Next profile".
+            Task { await refreshDeviceInformation() }
         }
     }
 }
