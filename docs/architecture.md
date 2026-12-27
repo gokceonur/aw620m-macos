@@ -111,6 +111,21 @@ A file is never overwritten when it could not be read. The light and the keys in
 correct values out of range while they decode, and an assignment of the left button is dropped.
 `MouseDevice.apply` never writes the left button either.
 
+## Overlapping operations
+
+The coordinator runs on the main actor, but every `await` lets something else run. These rules keep the
+app and the mouse together:
+
+- An operation of several packets sets a flag (`isLoadingSettings`, `isApplying`, `isResetting`,
+  `switchingToSlot`). Others look at `isBusy` and wait or do nothing.
+- A switch or a write that has started is never cancelled. Only waiting is: the delay of an app rule and
+  the 100 ms before a light preview (`LightingPreviewer`).
+- `pendingSlot` holds the last profile that was asked for. `selectPendingProfile` runs after every
+  operation and goes on until none is left.
+- No light preview goes out during a switch, because it could land in the other slot.
+- After an Apply that failed halfway (`isMouseIncomplete`), the mouse is read again, but its values do not
+  replace the stored profile. Apply then writes the difference.
+
 ## Settings window
 
 The window has two halves that share an `EditorSelection` (tab, light zone, button):
@@ -168,7 +183,8 @@ may touch flash memory. This is the reason for the delay.
 ## From other programs
 
 - `GlobalShortcuts` registers ⌃⌥1 … ⌃⌥5 with the Carbon hot key API. It needs no permission, because the
-  app learns only about these five keys. It is off by default, because no other app gets them then.
+  app learns only about these five keys. The registration is exclusive, so macOS reports a conflict. It is
+  off by default, because no other app gets the keys then.
 - `RemoteCommand` reads `aw620m://` links. Any program and any web page can open one, so there is no link
   that changes or deletes a setting.
 
