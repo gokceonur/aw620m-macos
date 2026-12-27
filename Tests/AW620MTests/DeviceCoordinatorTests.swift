@@ -13,23 +13,26 @@ import Testing
         let mouse: FakeTransport
         let coordinator: DeviceCoordinator
         let folder: URL
+        private let ownsFolder: Bool
         var overlays: [OverlayMessage] = []
 
-        init(battery: Int = 76) {
-            folder = FileManager.default.temporaryDirectory.appendingPathComponent("aw620m-tests-\(UUID().uuidString)")
+        /// - Parameter folder: Another desk's folder, to see what is left after a restart.
+        init(battery: Int = 76, folder: URL? = nil) {
+            ownsFolder = folder == nil
+            self.folder = folder ?? FileManager.default.temporaryDirectory.appendingPathComponent("aw620m-tests-\(UUID().uuidString)")
             mouse = FakeTransport.demo(startBattery: battery)
             state.isDemo = true
             coordinator = DeviceCoordinator(
                 state: state,
                 transport: mouse,
                 policy: RetryPolicy(maxAttempts: 2, backoff: [.milliseconds(5)], replyTimeout: .seconds(2), statusRefreshInterval: nil),
-                store: SettingsStore(fileURL: folder.appendingPathComponent("settings.json")),
+                files: DataFolder(self.folder),
                 automationDelay: .milliseconds(5)
             )
             coordinator.showOverlay = { [weak self] in self?.overlays.append($0) }
         }
 
-        deinit { try? FileManager.default.removeItem(at: folder) }
+        deinit { if ownsFolder { try? FileManager.default.removeItem(at: folder) } }
 
         /// Connects and writes the profile once, so that nothing is left to apply.
         func start() async throws {
@@ -72,8 +75,7 @@ import Testing
     @Test func editsSurviveAMouseThatFallsAsleep() async throws {
         let desk = Desk()
         try await desk.start()
-        desk.state.draft.dpi.values[0] = 500
-        desk.state.draft.buttons[.side1] = .media(.mute)
+        desk.coordinator.edit { $0.dpi.values[0] = 500; $0.buttons[.side1] = .media(.mute) }
         try await desk.sleepMouse()
         #expect(desk.state.needsApply)
         try await desk.wakeMouse()
@@ -89,11 +91,10 @@ import Testing
         try await desk.start()
         try await desk.sleepMouse()
         await desk.mouse.clearWrites()
-        desk.state.draft.lighting[.logo] = redLight
-        desk.coordinator.previewLighting(.logo, redLight)
+        desk.coordinator.edit { $0.lighting[.logo] = redLight }
         try await desk.settle()
         #expect(await desk.writtenColors(of: .logo).isEmpty)
-        #expect(desk.state.lastError == nil)
+        #expect(desk.state.problem == nil)
         try await desk.wakeMouse()
         try await desk.settle()
         #expect(await desk.writtenColors(of: .logo) == [[255, 0, 0]])
@@ -103,8 +104,7 @@ import Testing
     @Test func aRevertWhileTheMouseSleepsReachesItLater() async throws {
         let desk = Desk()
         try await desk.start()
-        desk.state.draft.lighting[.logo] = redLight
-        desk.coordinator.previewLighting(.logo, redLight)
+        desk.coordinator.edit { $0.lighting[.logo] = redLight }
         try await desk.settle()
         try await desk.sleepMouse()
         desk.coordinator.revertDraft()
@@ -118,15 +118,181 @@ import Testing
     @Test func anEditDuringApplyIsNotTakenForWritten() async throws {
         let desk = Desk()
         try await desk.start()
-        desk.state.draft.dpi.values[0] = 500
+        desk.coordinator.edit { $0.dpi.values[0] = 500 }
         let apply = Task { await desk.coordinator.applyDraft() }
         try await desk.wait { desk.state.isApplying }
-        desk.state.draft.dpi.values[1] = 900
+        desk.coordinator.edit { $0.dpi.values[1] = 900 }
         await apply.value
         #expect(desk.state.needsApply)
         #expect(desk.state.library.active.settings.dpi.values[1] != 900)
         await desk.coordinator.applyDraft()
         #expect(desk.state.library.active.settings.dpi.values[1] == 900)
+    }
+
+    @Test func undoTakesAnEditBackOnTheMouseToo() async throws {
+        let desk = Desk()
+        try await desk.start()
+        desk.coordinator.edit { $0.lighting[.logo] = redLight }
+        try await desk.settle()
+        await desk.mouse.clearWrites()
+        desk.coordinator.undo()
+        #expect(!desk.state.needsApply)
+        try await desk.settle()
+        #expect(await desk.writtenColors(of: .logo) == [[0x00, 0xB0, 0xF0]])
+        desk.coordinator.redo()
+        #expect(desk.state.draft.lighting[.logo] == redLight)
+    }
+
+    @Test func revertCanBeUndone() async throws {
+        let desk = Desk()
+        try await desk.start()
+        desk.coordinator.edit { $0.dpi.values[0] = 500 }
+        desk.coordinator.revertDraft()
+        #expect(!desk.state.needsApply)
+        desk.coordinator.undo()
+        #expect(desk.state.draft.dpi.values[0] == 500)
+    }
+
+    @Test func aButtonGoesBackToItsFactoryFunction() async throws {
+        let desk = Desk()
+        try await desk.start()
+        desk.coordinator.edit { $0.buttons[.side1] = .media(.mute) }
+        await desk.coordinator.applyDraft()
+        desk.coordinator.edit { $0.buttons[.side1] = .factoryDefault }
+        #expect(desk.state.editSummary == "1 button changed")
+        await desk.mouse.clearWrites()
+        await desk.coordinator.applyDraft()
+        #expect(await desk.mouse.writes.contains { $0[1] == ProtocolConstants.Sub.button && $0[4] == ButtonID.side1.rawValue && $0[5] == 0xFF })
+    }
+
+    // MARK: Edits that wait
+
+    @Test func anotherProfileDoesNotDropEdits() async throws {
+        let desk = Desk()
+        try await desk.start()
+        desk.coordinator.edit { $0.lighting[.logo] = redLight }
+        await desk.coordinator.selectProfile(2)
+        #expect(desk.state.library.activeSlot == 2)
+        #expect(!desk.state.hasUnappliedEdits)
+        #expect(desk.state.displayedSettings(for: desk.state.library[1]).lighting[.logo] == redLight)
+        await desk.mouse.clearWrites()
+        await desk.coordinator.selectProfile(1)
+        #expect(desk.state.hasUnappliedEdits)
+        #expect(desk.state.draft.lighting[.logo] == redLight)
+        // The mouse shows the stored light first and the edited one right after it.
+        try await desk.settle()
+        #expect(await desk.writtenColors(of: .logo).last == [255, 0, 0])
+    }
+
+    @Test func aProfileButtonOnTheMouseDoesNotDropEdits() async throws {
+        let desk = Desk()
+        try await desk.start()
+        desk.coordinator.edit { $0.pollingRate = .hz250 }
+        // What the firmware does for "Next profile": it switches by itself and reports something.
+        try await desk.mouse.write(Command.selectProfile(2).steps[0].packet)
+        await desk.mouse.emit(FakeTransport.statusReport(battery: 70))
+        try await desk.wait { desk.state.library.activeSlot == 2 && desk.state.switchingToSlot == nil }
+        #expect(desk.state.heldEdits[1]?.draft.pollingRate == .hz250)
+    }
+
+    @Test func editsSurviveARestart() async throws {
+        let desk = Desk()
+        try await desk.start()
+        desk.coordinator.edit { $0.dpi.values[0] = 500 }
+        await desk.coordinator.selectProfile(2)
+        desk.coordinator.edit { $0.lighting[.side] = redLight }
+        await desk.coordinator.stop()
+
+        let next = Desk(folder: desk.folder)
+        #expect(next.state.library.activeSlot == 2)
+        #expect(next.state.draft.lighting[.side] == redLight)
+        #expect(next.state.heldEdits[1]?.draft.dpi.values[0] == 500)
+    }
+
+    @Test func appliedEditsLeaveNoFile() async throws {
+        let desk = Desk()
+        try await desk.start()
+        desk.coordinator.edit { $0.dpi.values[0] = 500 }
+        desk.coordinator.saveEdits()
+        let file = desk.folder.appendingPathComponent("edits.json").path
+        #expect(FileManager.default.fileExists(atPath: file))
+        await desk.coordinator.applyDraft()
+        #expect(!FileManager.default.fileExists(atPath: file))
+    }
+
+    // MARK: Files
+
+    @Test func unreadableProfilesAreKept() async throws {
+        let first = Desk()
+        try FileManager.default.createDirectory(at: first.folder, withIntermediateDirectories: true)
+        let newer = Data("{\"schemaVersion\": 99, \"profiles\": \"precious\"}".utf8)
+        try newer.write(to: first.folder.appendingPathComponent("settings.json"))
+
+        let desk = Desk(folder: first.folder)
+        #expect(desk.state.problem?.title == "Your profiles come from a newer version of this app")
+        try await desk.start()
+        // Reading the mouse worked, but the message about the file is still there.
+        #expect(desk.state.problem != nil)
+        let kept = try FileManager.default.contentsOfDirectory(at: first.folder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.contains("unreadable") }
+        #expect(try kept.map { try Data(contentsOf: $0) } == [newer])
+    }
+
+    @Test func anImportedProfileIsAnEdit() async throws {
+        let desk = Desk()
+        try await desk.start()
+        var profile = MouseProfile.factoryDefault(slot: 4)
+        profile.name = "Shared"
+        profile.settings.dpi.values[0] = 300
+        profile.settings.buttons[.side2] = .media(.mute)
+        desk.coordinator.load(ProfileDocument([profile]))
+        #expect(desk.state.activeProfile.name == "Shared")
+        #expect(desk.state.draft.dpi.values[0] == 300)
+        #expect(desk.state.draft.buttons[.side2] == .media(.mute))
+        #expect(desk.state.library.active.settings.dpi.values[0] != 300)
+        desk.coordinator.undo()
+        #expect(!desk.state.hasUnappliedEdits)
+    }
+
+    @Test func aBackupBringsAllProfilesBack() async throws {
+        let source = Desk()
+        try await source.start()
+        for slot in ProfileLibrary.slots { source.coordinator.renameProfile(slot, to: "Name \(slot)") }
+        source.coordinator.edit { $0.dpi.values[0] = 300 }
+        let backup = try ProfileDocument(data: source.coordinator.document(slots: Array(ProfileLibrary.slots)).data())
+
+        let desk = Desk()
+        try await desk.start()
+        desk.coordinator.load(backup)
+        #expect(desk.state.library.profiles.map(\.name) == (1...5).map { "Name \($0)" })
+        #expect(desk.state.draft.dpi.values[0] == 300)
+        #expect(desk.state.hasUnappliedEdits)
+        await desk.coordinator.applyDraft()
+        #expect(!desk.state.needsApply)
+    }
+
+    // MARK: From other programs
+
+    @Test func aRequestedProfileWaitsForTheMouse() async throws {
+        let desk = Desk()
+        try await desk.start()
+        try await desk.sleepMouse()
+        await desk.coordinator.requestProfile(4)
+        #expect(desk.state.library.activeSlot == 1)
+        #expect(desk.state.problem == nil)
+        await desk.coordinator.requestProfile(stepping: 1)
+        #expect(desk.state.pendingSlot == 5)
+        try await desk.wakeMouse()
+        try await desk.wait { desk.state.library.activeSlot == 5 && desk.state.pendingSlot == nil }
+        #expect(desk.overlays.count == 1)
+    }
+
+    @Test func aRequestedStageShowsANote() async throws {
+        let desk = Desk()
+        try await desk.start()
+        await desk.coordinator.requestDPIStage(3)
+        #expect(desk.state.draft.dpi.activeIndex == 3)
+        #expect(desk.overlays.count == 1)
     }
 
     // MARK: Automation
@@ -167,24 +333,27 @@ import Testing
         desk.coordinator.appBecameActive("com.game")
         try await desk.settle()
         #expect(desk.state.library.activeSlot == 1)
-        #expect(desk.state.pendingAutomationSlot == 3)
+        #expect(desk.state.pendingSlot == 3)
         try await desk.wakeMouse()
         try await desk.wait { desk.state.library.activeSlot == 3 }
-        try await desk.wait { desk.state.pendingAutomationSlot == nil }
+        try await desk.wait { desk.state.pendingSlot == nil }
     }
 
-    @Test func editsThatAreNotAppliedHoldTheAutomationBack() async throws {
+    @Test func editsThatAreNotAppliedWaitForTheirProfile() async throws {
         let desk = Desk()
         try await desk.start()
         addRule(desk)
-        desk.state.draft.dpi.values[0] = 500
+        desk.coordinator.edit { $0.dpi.values[0] = 500 }
         desk.coordinator.appBecameActive("com.game")
-        try await desk.settle()
-        #expect(desk.state.library.activeSlot == 1)
+        try await desk.wait { desk.state.library.activeSlot == 3 && desk.state.switchingToSlot == nil }
+        #expect(!desk.state.hasUnappliedEdits)
+        #expect(desk.state.hasUnappliedEdits(slot: 1))
+        desk.coordinator.appBecameActive("com.other")
+        try await desk.wait { desk.state.library.activeSlot == 1 && desk.state.switchingToSlot == nil }
         #expect(desk.state.draft.dpi.values[0] == 500)
         await desk.coordinator.applyDraft()
-        try await desk.wait { desk.state.library.activeSlot == 3 }
         #expect(desk.state.library[1].settings.dpi.values[0] == 500)
+        #expect(!desk.state.hasUnappliedEdits(slot: 1))
     }
 
     @Test func aProfileTheUserPicksStays() async throws {
