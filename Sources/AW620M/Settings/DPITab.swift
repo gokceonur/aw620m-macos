@@ -170,10 +170,14 @@ private struct DPIFader: View {
             change(by: press.key == .upArrow ? step : -step)
             return .handled
         }
-        .accessibilityElement()
-        .accessibilityLabel("Stage \(stage)")
-        .accessibilityValue("\(value) DPI")
-        .accessibilityAdjustableAction { change(by: $0 == .increment ? 1 : -1) }
+        // For VoiceOver it is a slider, with steps of 100.
+        .accessibilityRepresentation {
+            Slider(
+                value: Binding(get: { Double(value) }, set: { value = DPIStages.normalize(Int($0)) }),
+                in: Double(DPIStages.range.lowerBound)...Double(DPIStages.range.upperBound), step: Double(DPIStages.step)
+            ) { Text("Stage \(stage)") }
+            .accessibilityValue("\(value) DPI")
+        }
     }
 
     private var fill: AnyShapeStyle {

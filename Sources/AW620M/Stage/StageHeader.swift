@@ -133,5 +133,6 @@ struct BatteryBadge: View {
         .motion(Motion.standard, value: percent)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery \(percent) percent\(isCharging ? ", charging" : "")")
+        .accessibilityAddTraits(.isStaticText)
     }
 }

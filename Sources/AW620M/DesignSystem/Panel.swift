@@ -70,7 +70,10 @@ struct FactRow: View {
             Text(value).multilineTextAlignment(.trailing).textSelection(.enabled)
         }
         .font(.label)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value)
+        .accessibilityAddTraits(.isStaticText)
     }
 }
 
