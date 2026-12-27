@@ -19,6 +19,16 @@ public struct LightSample: Sendable, Hashable {
     }
 
     public static let dark = LightSample(red: 0, green: 0, blue: 0, intensity: 0)
+
+    /// A step of a cross-fade, `amount` 0…1. A light that is off has no color, so it takes the color
+    /// of the other one: a fade from dark to red goes through dark red, not through grey.
+    public func faded(to other: LightSample, amount: Double) -> LightSample {
+        let total = intensity * (1 - amount) + other.intensity * amount
+        guard total > 0 else { return .dark }
+        let share = other.intensity * amount / total
+        func channel(_ a: Double, _ b: Double) -> Double { a + (b - a) * share }
+        return LightSample(red: channel(red, other.red), green: channel(green, other.green), blue: channel(blue, other.blue), intensity: total)
+    }
 }
 
 /// Computes what a lighting effect looks like over time, for the drawing of the mouse in the app.

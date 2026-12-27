@@ -59,6 +59,11 @@ public struct EditHistory: Sendable, Hashable {
         lastEdit = date
     }
 
+    /// The next edit starts a new step, however soon it comes.
+    public mutating func endStep() {
+        lastEdit = nil
+    }
+
     /// The settings without the last edit, or nil when there is nothing to undo.
     public mutating func undo(_ current: MouseSettings) -> MouseSettings? {
         guard let step = undoSteps.popLast() else { return nil }

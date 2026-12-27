@@ -223,6 +223,18 @@ import Testing
         await device.stop()
     }
 
+    @Test func applyNeverWritesTheLeftButton() async throws {
+        let transport = FakeTransport.demo()
+        let device = MouseDevice(transport: transport, policy: .test)
+        try await device.start()
+        try await device.waitForAttach(timeout: .seconds(1))
+        var target = MouseSettings()
+        target.buttons = [.left: .disabled]
+        try await device.apply(MouseSettings.diff(from: MouseSettings(), to: target), profileIndex: 0)
+        #expect(await transport.writes.allSatisfy { !($0[0] == 0x40 && $0[1] == ProtocolConstants.Sub.button) })
+        await device.stop()
+    }
+
     @Test func openFailurePublishesEvent() async throws {
         let transport = FakeTransport(rules: [], attachOnStart: nil)
         let device = MouseDevice(transport: transport, policy: .test)

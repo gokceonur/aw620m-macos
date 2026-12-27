@@ -108,7 +108,9 @@ public extension MouseDevice {
             }
             try await run(.saveLighting)
         }
-        for (button, action) in diff.buttons.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+        // Never the left button (§9), whatever the settings say.
+        let buttons = diff.buttons.filter { ButtonID.assignable.contains($0.key) }
+        for (button, action) in buttons.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             for command in action.commands(for: button, profile: profileIndex) {
                 try await run(command)
             }

@@ -43,6 +43,18 @@ import Testing
         #expect(settings.dpi.activeIndex == 4)
     }
 
+    @Test func aFileCannotTakeTheLeftButtonAway() throws {
+        var hostile = profile()
+        hostile.settings.buttons[.left] = .disabled
+        let settings = try ProfileDocument(data: ProfileDocument([hostile]).data()).profiles[0].settings
+        #expect(settings.buttons[.left] == nil)
+        #expect(settings.buttons[.side1] == profile().settings.buttons[.side1])
+    }
+
+    @Test(arguments: [Int.max, Int.min]) func hugeNumbersDoNotOverflow(dpi: Int) {
+        #expect(DPIStages.range.contains(DPIStages.normalize(dpi)))
+    }
+
     @Test func aSlotThatDoesNotExistIsRefused() throws {
         let text = try #require(String(data: ProfileDocument([profile()]).data(), encoding: .utf8))
             .replacingOccurrences(of: "\"slot\" : 3", with: "\"slot\" : 9")

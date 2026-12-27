@@ -37,6 +37,10 @@ public struct ProfileDocument: Sendable, Hashable, Codable {
         guard let document = try? decoder.decode(ProfileDocument.self, from: data), !document.profiles.isEmpty,
               document.profiles.allSatisfy({ ProfileLibrary.slots.contains($0.slot) }) else { throw .notAProfile }
         self = document
+        // A shared file must not take the left button away: without it nobody can click "Revert".
+        for index in profiles.indices {
+            profiles[index].settings.buttons = profiles[index].settings.buttons.filter { ButtonID.assignable.contains($0.key) }
+        }
     }
 
     public func data() throws -> Data {

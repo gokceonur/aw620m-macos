@@ -31,13 +31,16 @@ public enum HIDKeyboardUsage {
         names[usage] ?? String(format: "Usage 0x%02X", usage)
     }
 
+    /// The symbols of a shortcut in the order macOS shows them: "⌃", "⌥", "⇧", "⌘", then the key.
+    public static func symbols(of key: KeyboardKey) -> [String] {
+        let modifiers: [(HIDModifiers, String)] = [
+            ([.leftControl, .rightControl], "⌃"), ([.leftAlt, .rightAlt], "⌥"),
+            ([.leftShift, .rightShift], "⇧"), ([.leftCommand, .rightCommand], "⌘"),
+        ]
+        return modifiers.filter { !key.modifiers.isDisjoint(with: $0.0) }.map(\.1) + [name(for: key.usage)]
+    }
+
     public static func describe(_ key: KeyboardKey) -> String {
-        var parts: [String] = []
-        if key.modifiers.contains(.leftControl) || key.modifiers.contains(.rightControl) { parts.append("⌃") }
-        if key.modifiers.contains(.leftAlt) || key.modifiers.contains(.rightAlt) { parts.append("⌥") }
-        if key.modifiers.contains(.leftShift) || key.modifiers.contains(.rightShift) { parts.append("⇧") }
-        if key.modifiers.contains(.leftCommand) || key.modifiers.contains(.rightCommand) { parts.append("⌘") }
-        parts.append(name(for: key.usage))
-        return parts.joined()
+        symbols(of: key).joined()
     }
 }

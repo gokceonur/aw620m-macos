@@ -156,7 +156,7 @@ public actor FakeTransport: HIDTransport {
     /// A transport that behaves like a linked mouse at 76 %, losing one percent per minute.
     /// It keeps DPI, polling rate and the button map per onboard profile, so the profile UI can be
     /// developed without hardware. Every other `0x40` packet is acknowledged with an echo.
-    public static func demo(startBattery: Int = 76) -> FakeTransport {
+    public static func demo(startBattery: Int = 76, isAttached: Bool = true) -> FakeTransport {
         let started = Date()
         let mouse = DemoMouse()
         let status = Rule(
@@ -198,7 +198,7 @@ public actor FakeTransport: HIDTransport {
             },
             delay: .milliseconds(20)
         )
-        return FakeTransport(rules: [status, link, deviceInfo, buttonMap, ack])
+        return FakeTransport(rules: [status, link, deviceInfo, buttonMap, ack], attachOnStart: isAttached ? .demoDongle : nil)
     }
 
     /// The memory of the demo mouse. Rules run on the transport actor, but they are plain

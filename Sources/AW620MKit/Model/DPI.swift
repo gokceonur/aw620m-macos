@@ -31,8 +31,9 @@ public struct DPIStages: Sendable, Hashable, Codable {
 
     /// Rounds to the nearest step and clamps into the supported range.
     public static func normalize(_ dpi: Int) -> Int {
-        let rounded = Int((Double(dpi) / Double(step)).rounded()) * step
-        return min(max(rounded, range.lowerBound), range.upperBound)
+        // Clamped first: a huge number from a file would overflow in the multiplication.
+        let clamped = min(max(dpi, range.lowerBound), range.upperBound)
+        return Int((Double(clamped) / Double(step)).rounded()) * step
     }
 
     /// The stage value for text that the user typed, or nil when the text holds no digit.
