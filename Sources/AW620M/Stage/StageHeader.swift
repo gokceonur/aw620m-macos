@@ -21,12 +21,8 @@ struct StageHeader: View {
                     // A new field per profile, so that a rename cannot end up in another profile.
                     .id(state.library.activeSlot)
                     Menu {
-                        Button("Rename") { isRenaming = true }
-                        Menu("Copy settings from") {
-                            ForEach(state.library.profiles.filter { $0.slot != state.library.activeSlot }) { profile in
-                                Button(profile.displayName) { coordinator.copySettings(fromSlot: profile.slot) }
-                            }
-                        }
+                        Button("Rename…") { isRenaming = true }
+                        ActiveProfileActions(state: state, coordinator: coordinator)
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
@@ -39,6 +35,8 @@ struct StageHeader: View {
                 Text(status)
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .contentTransition(.numericText())
+                    .motion(Motion.standard, value: status)
             }
             Spacer()
             if state.isLinked, let percent = state.batteryPercent {
@@ -101,17 +99,36 @@ private struct ProfileTitle: View {
     }
 }
 
+/// What can be done with the active profile, for the menu next to its name and the menu bar.
+struct ActiveProfileActions: View {
+    let state: DeviceState
+    let coordinator: DeviceCoordinator
+
+    var body: some View {
+        Menu("Copy Settings From") {
+            ForEach(state.library.profiles.filter { $0.slot != state.library.activeSlot }) { profile in
+                Button(profile.displayName) { coordinator.copySettings(fromSlot: profile.slot) }
+            }
+        }
+        Button("Reset to Defaults") { coordinator.resetActiveProfile() }
+        Divider()
+        Button("Export Profile…") { ProfileFiles.exportActive(from: coordinator) }
+        Button("Import Profile…") { ProfileFiles.chooseAndImport(into: coordinator) }
+    }
+}
+
 struct BatteryBadge: View {
     let percent: Int
     let isCharging: Bool
 
     var body: some View {
         HStack(spacing: 5) {
-            Text("\(percent)%").monospacedDigit()
+            Text("\(percent)%").monospacedDigit().contentTransition(.numericText())
             Image(systemName: BatterySymbol.name(percent: percent, charging: isCharging))
         }
         .font(.callout.weight(.medium))
-        .foregroundStyle(percent <= 10 && !isCharging ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        .foregroundStyle(BatterySymbol.isLow(percent: percent, charging: isCharging) ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+        .motion(Motion.standard, value: percent)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Battery \(percent) percent\(isCharging ? ", charging" : "")")
     }

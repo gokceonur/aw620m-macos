@@ -31,33 +31,66 @@ enum MouseFinish: Hashable {
 struct MouseArtwork: View {
     let lighting: [LightingZone: LightingSetting]
     var finish: MouseFinish = .dark
-    /// Set to false for a small or hidden view; the light then stands still.
+    /// Set to false for a small or hidden view. The light then stands still, as it does when the
+    /// user asked macOS to reduce motion.
     var isAnimating = true
     /// Space between the frame and the shell.
     var inset = CGSize.zero
 
-    private var needsAnimation: Bool {
-        isAnimating && lighting.values.contains { $0.effect.isAnimated && $0.brightness > 0 }
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var fade: Fade?
+
+    /// The look that is on its way out.
+    private struct Fade: Equatable {
+        let lighting: [LightingZone: LightingSetting]
+        let start: Date
     }
+
+    private var isMoving: Bool { isAnimating && !reduceMotion }
+    private var hasMovingLight: Bool { lighting.values.contains { $0.effect.isAnimated && $0.brightness > 0 } }
 
     var body: some View {
         ZStack {
             MouseShell(finish: finish, inset: inset).equatable()
-            TimelineView(.animation(minimumInterval: 1 / 30, paused: !needsAnimation)) { timeline in
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: !(isMoving && hasMovingLight) && fade == nil)) { timeline in
                 Canvas { context, size in
-                    let time = timeline.date.timeIntervalSinceReferenceDate
                     context.concatenate(MouseGeometry.transform(into: CGRect(origin: .zero, size: size).insetBy(dx: inset.width, dy: inset.height)))
                     for zone in LightingZone.allCases {
-                        guard var setting = lighting[zone] else { continue }
-                        // A light that stands still could rest in its dark moment; show the plain color.
-                        if !isAnimating, [.breathing, .pulse, .morphing].contains(setting.effect) { setting.effect = .color }
-                        let light = LightingAnimation.sample(setting, at: time, position: MouseGeometry.position(of: zone))
-                        MouseLight.draw(zone, light: light, in: &context)
+                        MouseLight.draw(zone, light: light(of: zone, at: timeline.date), in: &context)
                     }
                 }
             }
         }
+        .onChange(of: lighting) { old, _ in
+            if isMoving { fade = Fade(lighting: old, start: .now) }
+        }
+        .task(id: fade) {
+            guard fade != nil else { return }
+            try? await Task.sleep(for: .seconds(Motion.lightFade + 0.05))
+            if !Task.isCancelled { fade = nil }
+        }
         .accessibilityHidden(true)
+    }
+
+    private func light(of zone: LightingZone, at date: Date) -> LightSample {
+        let new = sample(lighting[zone], zone, at: date)
+        guard let fade else { return new }
+        let progress = min(max(date.timeIntervalSince(fade.start) / Motion.lightFade, 0), 1)
+        return sample(fade.lighting[zone], zone, at: date).faded(to: new, amount: progress * progress * (3 - 2 * progress))
+    }
+
+    private func sample(_ setting: LightingSetting?, _ zone: LightingZone, at date: Date) -> LightSample {
+        guard var setting else { return .dark }
+        if !isMoving {
+            // A light that stands still could rest in its dark moment; show the plain color. The
+            // spectrum has none, so it shows the colors of the wave.
+            switch setting.effect {
+            case .breathing, .pulse, .morphing: setting.effect = .color
+            case .spectrum: setting.effect = .colorWave
+            default: break
+            }
+        }
+        return LightingAnimation.sample(setting, at: isMoving ? date.timeIntervalSinceReferenceDate : 0, position: MouseGeometry.position(of: zone))
     }
 }
 
