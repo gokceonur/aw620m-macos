@@ -9,41 +9,26 @@ struct MenuBarPopover: View {
     @State private var isVisible = false
     @Environment(\.colorScheme) private var colorScheme
 
-    static let width: CGFloat = 312
+    static let width: CGFloat = 320
 
     var body: some View {
+        let accent = state.accent(on: Theme.panel(colorScheme))
         VStack(spacing: 0) {
             hero
-            Group {
-                switch state.connection {
-                case .permissionDenied:
-                    PermissionExplanationView(state: state, coordinator: coordinator)
-                        .padding(14)
-                case .busyElsewhere:
-                    busyView
-                        .padding(14)
-                default:
-                    ProfileList(state: state, coordinator: coordinator)
-                        .padding(8)
-                }
+            if let notice = coordinator.notice, !notice.actions.isEmpty {
+                // Nothing works until this is solved, so it takes the place of the profiles.
+                NoticeView(notice: notice).padding(14)
+            } else {
+                ProfileList(state: state, coordinator: coordinator).padding(Space.small)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if let error = state.lastError {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 8)
-            }
+            if let problem = state.problem { ProblemRow(problem: problem) { state.problem = nil } }
             Divider()
             footer
         }
         .frame(width: Self.width)
-        .tint(Color(state.accent(on: Theme.panel(colorScheme))))
-        .onAppear { isVisible = true }
-        .onDisappear { isVisible = false }
+        .tint(Color(accent))
+        .environment(\.lightAccent, accent)
+        .onWindowVisibility { isVisible = $0 }
     }
 
     /// The mouse in its current light, with the facts one opens the menu for.
@@ -56,61 +41,53 @@ struct MenuBarPopover: View {
                 inset: CGSize(width: 26, height: 12)
             )
             .frame(width: 126, height: 138)
-            .opacity(state.isLinked ? 1 : 0.7)
+            .opacity(state.isLinked ? 1 : 0.6)
             VStack(alignment: .leading, spacing: 2) {
-                if state.isLinked {
-                    Text(state.activeProfile.displayName)
-                        .font(.title3.weight(.semibold))
-                        .lineLimit(1)
-                    Text(verbatim: "\(state.draft.dpi.activeValue) DPI · \(state.draft.pollingRate.label)")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    if let percent = state.batteryPercent {
-                        HStack(spacing: 6) {
-                            Image(systemName: BatterySymbol.name(percent: percent, charging: state.isCharging))
-                            Text("\(percent)%").monospacedDigit().fontWeight(.medium)
-                        }
-                        .foregroundStyle(percent <= 10 && !state.isCharging ? .red : .primary)
-                        .padding(.top, 10)
-                        Text(state.batteryForecast)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text("AW620M").font(.title3.weight(.semibold))
-                    Text(state.connectionDescription)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                if state.isLinked { linkedFacts } else { awayFacts }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.trailing, 14)
         }
         .overlay(alignment: .topTrailing) {
-            if state.isDemo {
-                Text("Demo")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .padding(10)
-            }
+            if state.isDemo { Text("Demo").font(.subheadline).foregroundStyle(.secondary).padding(10) }
         }
         .background(Color(Theme.stage))
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .combine)
     }
 
-    private var busyView: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Interface in use", systemImage: "exclamationmark.triangle")
-                .font(.subheadline.bold())
-            Text("Another process holds the AW620M configuration interface. Quit other AW620M tools (a node-hid daemon opens it exclusively) and reconnect.")
-                .font(.caption)
+    @ViewBuilder private var linkedFacts: some View {
+        Text(state.activeProfile.displayName)
+            .font(.title3.weight(.semibold))
+            .lineLimit(1)
+        Text(verbatim: "\(state.draft.dpi.activeValue) DPI · \(state.draft.pollingRate.label)")
+            .font(.callout.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .contentTransition(.numericText())
+            .motion(Motion.standard, value: state.draft.dpi.activeValue)
+        if let percent = state.batteryPercent {
+            let isLow = BatterySymbol.isLow(percent: percent, charging: state.isCharging)
+            HStack(spacing: 6) {
+                Image(systemName: BatterySymbol.name(percent: percent, charging: state.isCharging))
+                Text("\(percent)%").monospacedDigit().fontWeight(.medium)
+            }
+            .foregroundStyle(isLow ? .red : .primary)
+            .padding(.top, 10)
+            Text(isLow ? "Time to plug in the cable" : state.batteryForecast)
+                .font(.note)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var awayFacts: some View {
+        Text("AW620M").font(.title3.weight(.semibold))
+        // With an action, the whole notice stands below.
+        if let notice = coordinator.notice, notice.actions.isEmpty {
+            Text(notice.title).font(.callout)
+            Text(notice.message)
+                .font(.note)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Reconnect") {
-                Task { await coordinator.reconnect() }
-            }
         }
     }
 
@@ -122,7 +99,7 @@ struct MenuBarPopover: View {
             if let rule = state.automation.activeRule {
                 Label(rule.appName, systemImage: "app.connected.to.app.below.fill")
                     .labelStyle(.titleAndIcon)
-                    .font(.caption)
+                    .font(.note)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .help("This profile is active because \(rule.appName) is in front")
@@ -140,14 +117,33 @@ struct MenuBarPopover: View {
     }
 }
 
+private struct ProblemRow: View {
+    let problem: Problem
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.small) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(problem.title).font(.callout.weight(.medium))
+                Text(problem.advice).font(.note).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(action: dismiss) { Image(systemName: "xmark") }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Dismiss")
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, Space.medium)
+    }
+}
+
 /// The five profiles. A click makes the mouse switch to that profile; ⌘1…⌘5 do the same.
-struct ProfileList: View {
+private struct ProfileList: View {
     let state: DeviceState
     let coordinator: DeviceCoordinator
-
-    private var canSwitch: Bool {
-        state.isLinked && state.deviceSettings != nil && state.switchingToSlot == nil && !state.isApplying
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -156,12 +152,13 @@ struct ProfileList: View {
                     profile: profile,
                     settings: state.displayedSettings(for: profile),
                     isActive: profile.slot == state.library.activeSlot,
-                    isSwitching: profile.slot == state.switchingToSlot
+                    isSwitching: profile.slot == state.switchingToSlot,
+                    hasEdits: state.hasUnappliedEdits(slot: profile.slot)
                 ) {
                     Task { await coordinator.selectProfile(profile.slot) }
                 }
                 .keyboardShortcut(KeyEquivalent(Character("\(profile.slot)")), modifiers: .command)
-                .disabled(!canSwitch)
+                .disabled(!state.isReady)
             }
         }
     }
@@ -172,6 +169,7 @@ private struct ProfileRow: View {
     let settings: MouseSettings
     let isActive: Bool
     let isSwitching: Bool
+    let hasEdits: Bool
     let action: () -> Void
     @State private var isHovered = false
     @Environment(\.isEnabled) private var isEnabled
@@ -184,32 +182,35 @@ private struct ProfileRow: View {
                     Text(profile.displayName)
                         .font(.callout.weight(isActive ? .semibold : .regular))
                         .lineLimit(1)
-                    Text(profile.summary(showing: settings))
-                        .font(.caption.monospacedDigit())
+                    Text(profile.summary(showing: settings) + (hasEdits ? " · Edited" : ""))
+                        .font(.note.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 4)
                 if isSwitching {
                     ProgressView().controlSize(.small)
                 } else if isActive {
-                    Image(systemName: "checkmark")
-                        .font(.caption.weight(.bold))
+                    Image(systemName: "checkmark").font(.callout.weight(.bold)).foregroundStyle(.tint)
                 } else {
                     Text("⌘\(profile.slot)")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .font(.note.monospacedDigit())
+                        .foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .contentShape(Rectangle())
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Radius.tile, style: .continuous)
                     .fill(.primary.opacity(isActive ? 0.1 : isHovered && isEnabled ? 0.06 : 0))
             )
         }
         .buttonStyle(.plain)
+        .opacity(isEnabled || isActive ? 1 : 0.55)
         .onHover { isHovered = $0 }
-        .accessibilityLabel("\(profile.displayName)\(isActive ? ", active" : "")")
+        .motion(Motion.quick, value: isHovered)
+        .accessibilityLabel(profile.displayName)
+        .accessibilityValue(profile.summary(showing: settings) + (hasEdits ? ", edited" : ""))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }

@@ -23,10 +23,12 @@ final class OverlayController {
         position(panel)
         panel.orderFrontRegardless()
         let isUpdate = model.isVisible
-        withAnimation(isUpdate ? .snappy(duration: 0.2) : .spring(duration: 0.32, bounce: 0.25)) {
+        withAnimation(isUpdate ? Motion.standard : .spring(duration: 0.32, bounce: 0.25)) {
             model.message = message
             model.isVisible = true
         }
+        // The panel never gets the focus, so VoiceOver would not notice it.
+        AccessibilityNotification.Announcement(message.spokenText).post()
         hideTask?.cancel()
         hideTask = Task { [weak self] in
             try? await Task.sleep(for: message.duration)

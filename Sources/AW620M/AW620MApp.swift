@@ -12,5 +12,8 @@ struct AW620MApp: App {
             MenuBarLabel(state: delegate.state)
         }
         .menuBarExtraStyle(.window)
+        .commands {
+            AppCommands(state: delegate.state, coordinator: delegate.coordinator, settings: delegate.settings)
+        }
     }
 }
