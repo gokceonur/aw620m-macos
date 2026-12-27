@@ -70,7 +70,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.delegate = self
         window.contentMinSize = SettingsWindow.minimumSize
-        window.setContentSize(NSSize(width: 1060, height: 740))
+        window.setContentSize(SettingsWindow.defaultSize)
         window.center()
         // A new name: the frame that earlier versions saved is always the smallest size.
         window.setFrameAutosaveName("AW620MSettings2")

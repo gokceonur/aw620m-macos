@@ -14,9 +14,11 @@ struct DemoPictures {
     func run() async {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         settings.show()
+        // Not the size that the window had last time.
+        settingsWindow?.setContentSize(SettingsWindow.defaultSize)
         for tab in SettingsTab.allCases {
             settings.selection.tab = tab
-            await take(tab.rawValue) { NSApp.windows.first { $0.identifier == SettingsWindowController.identifier } }
+            await take(tab.title.lowercased()) { settingsWindow }
         }
         // The real popover belongs to the menu bar item and closes by itself.
         let popover = NSWindow(
@@ -28,6 +30,10 @@ struct DemoPictures {
         popover.orderFrontRegardless()
         await take("popover") { popover }
         NSApp.terminate(nil)
+    }
+
+    private var settingsWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier == SettingsWindowController.identifier }
     }
 
     private func take(_ name: String, of window: () -> NSWindow?) async {

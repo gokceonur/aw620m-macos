@@ -10,6 +10,7 @@ struct SettingsWindow: View {
     @State private var isDropTarget = false
 
     static let panelWidth: CGFloat = 416
+    static let defaultSize = CGSize(width: 1060, height: 740)
     /// The window keeps to this. A minimum height in the view would count the title bar twice.
     static let minimumSize = CGSize(width: 940, height: 660)
 

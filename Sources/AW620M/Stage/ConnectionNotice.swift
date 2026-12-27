@@ -82,19 +82,25 @@ struct NoticeView: View {
                     .foregroundStyle(.primary.opacity(0.74))
                     .fixedSize(horizontal: false, vertical: true)
                 if !notice.actions.isEmpty {
-                    HStack(spacing: Space.small) {
-                        ForEach(notice.actions) { action in
-                            if action.isMain {
-                                Button(action.title, action: action.run).buttonStyle(.accent)
-                            } else {
-                                Button(action.title, action: action.run).buttonStyle(.quiet)
-                            }
-                        }
+                    // Side by side in the window, below each other in the narrow popover.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Space.small) { actions }
+                        VStack(alignment: .leading, spacing: Space.small) { actions }
                     }
                     .padding(.top, Space.small)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var actions: some View {
+        ForEach(notice.actions) { action in
+            if action.isMain {
+                Button(action.title, action: action.run).buttonStyle(.accent).fixedSize()
+            } else {
+                Button(action.title, action: action.run).buttonStyle(.quiet).fixedSize()
+            }
         }
     }
 }
