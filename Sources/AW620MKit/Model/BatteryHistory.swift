@@ -17,9 +17,10 @@ public struct BatterySample: Sendable, Hashable, Codable, Identifiable {
 /// Battery levels over time and what they say about the time that is left.
 public struct BatteryHistory: Sendable, Hashable, Codable {
     /// Older samples are dropped.
-    public static let maximumAge: TimeInterval = 30 * 24 * 3600
+    public static let maximumAge: TimeInterval = 30 * day
     /// An unchanged level is stored again after this time, so that the chart has no long gaps.
     public static let heartbeat: TimeInterval = 3600
+    private static let day: TimeInterval = 24 * 3600
 
     public private(set) var samples: [BatterySample]
 
@@ -63,15 +64,31 @@ public struct BatteryHistory: Sendable, Hashable, Codable {
         currentDischarge.map(\.percent).min() ?? samples.last?.percent
     }
 
-    /// Time until the battery is empty at the pace since the last charge, idle time included.
+    /// Percent per day since the last charge, idle time included.
     /// Nil until the level fell by three points over at least two hours: less than that says nothing.
-    public func timeRemaining() -> TimeInterval? {
+    public func dailyUse() -> Double? {
         let run = currentDischarge
         guard let first = run.first, let last = run.last else { return nil }
         let elapsed = last.date.timeIntervalSince(first.date)
         let drop = first.percent - last.percent
         guard drop >= 3, elapsed >= 2 * 3600 else { return nil }
-        return Double(last.percent) * elapsed / Double(drop)
+        return Double(drop) * BatteryHistory.day / elapsed
+    }
+
+    /// Time until the battery is empty at the pace of `dailyUse`.
+    public func timeRemaining() -> TimeInterval? {
+        guard let use = dailyUse(), let last = samples.last else { return nil }
+        return Double(last.percent) / use * BatteryHistory.day
+    }
+
+    /// When the mouse came off the cable. Nil while it charges, and when the history does not reach
+    /// back to the last charge.
+    public var lastCharge: Date? {
+        let run = currentDischarge
+        guard run.startIndex > samples.startIndex, let first = run.first else { return nil }
+        let before = samples[run.startIndex - 1]
+        // A charge that the app did not see ended some time before the first higher level.
+        return before.isCharging ? before.date : first.date
     }
 
     /// "About 9 days left", "About 5 hours left". Rounded, because the estimate is rough.
