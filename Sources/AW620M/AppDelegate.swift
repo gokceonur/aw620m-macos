@@ -23,9 +23,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         super.init()
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    /// Before a file or a link that started the app opens the window, which shows the Dock icon again.
+    func applicationWillFinishLaunching(_ notification: Notification) {
         // A bare `swift run` binary has no Info.plist, so LSUIElement does not apply; hide the Dock icon here.
         NSApp.setActivationPolicy(.accessory)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
         let options = LaunchOptions()
         // Development aid for `scripts/make-icon.sh`: writes the app icon and quits.
         if let path = options.value(after: "--render-icon") {
@@ -42,7 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         demo?.run(coordinator: coordinator, settings: settings)
         Task { await coordinator.start() }
         // The first time, a new symbol in a full menu bar is easy to miss.
-        if options.contains("--show-settings") || (state.isFirstLaunch && !state.isDemo) || state.problem != nil {
+        if options.contains("--show-settings") || (state.isFirstLaunch && !state.isDemo) || state.fileProblem != nil {
             settings.show()
         }
     }

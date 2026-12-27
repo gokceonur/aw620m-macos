@@ -52,8 +52,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.orderFrontRegardless()
         Task { @MainActor [weak window] in
             try? await Task.sleep(for: .milliseconds(400))
+            // Not `orderFront`: the user may have closed the window by now.
             window?.level = .normal
-            window?.orderFrontRegardless()
         }
     }
 
