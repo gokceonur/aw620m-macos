@@ -25,11 +25,6 @@ public actor FakeTransport: HIDTransport {
             self.delay = delay
             self.dropFirst = dropFirst
         }
-
-        /// Answers packets whose first byte is `opcode` with fixed replies.
-        public static func firstByte(_ opcode: UInt8, replies: [[UInt8]], delay: Duration = .zero, dropFirst: Int = 0) -> Rule {
-            Rule(String(format: "firstByte 0x%02x", opcode), matches: { $0[0] == opcode }, replies: { _ in replies }, delay: delay, dropFirst: dropFirst)
-        }
     }
 
     public nonisolated let events: AsyncStream<TransportEvent>

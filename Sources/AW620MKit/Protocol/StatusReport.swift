@@ -1,5 +1,3 @@
-import Foundation
-
 /// A parsed `c0 0a` battery/status report. See `docs/protocol.md` §4.
 public struct StatusReport: Sendable, Hashable {
     /// Battery level in percent, 0…100.
@@ -58,9 +56,5 @@ public struct StatusReport: Sendable, Hashable {
             isEnduranceMode: bytes[O.enduranceMode] == 1,
             raw: bytes
         )
-    }
-
-    public static func parse(_ data: Data) -> StatusReport? {
-        parse([UInt8](data))
     }
 }

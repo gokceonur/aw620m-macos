@@ -38,16 +38,11 @@ public extension MouseDevice {
         return map
     }
 
-    /// Reads everything the device can report: DPI, polling rate, buttons. Lighting cannot be read
-    /// back (§8), so `lighting` stays empty.
-    func readSettings(information: DeviceInformation? = nil) async throws -> MouseSettings {
-        try await readSnapshot(information: information).settings
-    }
-
-    /// `readSettings` plus the function codes that only the stored settings can explain.
-    func readSnapshot(information: DeviceInformation? = nil) async throws -> DeviceSnapshot {
-        let info: DeviceInformation
-        if let information { info = information } else { info = try await readDeviceInformation() }
+    /// Reads everything the device can report: DPI, polling rate, buttons, and the function codes
+    /// that only the stored settings can explain. Lighting cannot be read back (§8), so `lighting`
+    /// stays empty.
+    func readSnapshot() async throws -> DeviceSnapshot {
+        let info = try await readDeviceInformation()
         // While the mouse sleeps the dongle answers `c0 00` itself, with every DPI stage at 0.
         guard info.isMousePresent else { throw DeviceError.mouseAsleep }
         let map = try await readButtonMap()

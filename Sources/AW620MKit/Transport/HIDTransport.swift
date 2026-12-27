@@ -41,12 +41,6 @@ public struct DeviceInfo: Sendable, Hashable {
     /// True for the wired-mode product ID (see `docs/protocol.md` §1).
     public var isWired: Bool { productID == ProtocolConstants.wiredProductID }
 
-    /// Firmware/hardware revision as "3.00" from `bcdDevice` 0x0300.
-    public var versionString: String? {
-        guard let v = versionNumber else { return nil }
-        return String(format: "%d.%02x", v >> 8, v & 0xFF)
-    }
-
     /// A stand-in dongle used by `FakeTransport` and the `--demo` mode.
     public static let demoDongle = DeviceInfo(
         vendorID: ProtocolConstants.vendorID,

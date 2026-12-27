@@ -10,11 +10,6 @@ public struct ReplyMatcher: Sendable {
         self.matches = matches
     }
 
-    /// Matches reports whose first byte equals `value`.
-    public static func firstByte(_ value: UInt8) -> ReplyMatcher {
-        ReplyMatcher(String(format: "firstByte 0x%02x", value)) { $0.first == value }
-    }
-
     /// Matches the echo the device sends for a command: same family and subcommand (§3).
     public static func echo(family: UInt8, sub: UInt8) -> ReplyMatcher {
         ReplyMatcher(String(format: "echo %02x %02x", family, sub)) { bytes in
@@ -23,9 +18,6 @@ public struct ReplyMatcher: Sendable {
                 && bytes[ProtocolConstants.Offset.sub] == sub
         }
     }
-
-    /// Matches a `c0 0a` battery report.
-    public static let status = ReplyMatcher.echo(family: ProtocolConstants.Family.get, sub: ProtocolConstants.Sub.battery)
 }
 
 /// One packet inside a command sequence.

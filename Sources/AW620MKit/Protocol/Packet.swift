@@ -45,21 +45,6 @@ public struct Packet: Sendable, Hashable {
         bytes.replaceSubrange(offset..<(offset + values.count), with: values)
     }
 
-    /// Writes a 16-bit value at `offset`. Byte order is decided by the protocol; see `docs/protocol.md` §6.
-    public mutating func writeUInt16(_ value: UInt16, at offset: Int, littleEndian: Bool = true) {
-        let low = UInt8(value & 0xFF)
-        let high = UInt8(value >> 8)
-        write(littleEndian ? [low, high] : [high, low], at: offset)
-    }
-
-    public func readUInt16(at offset: Int, littleEndian: Bool = true) -> UInt16 {
-        let a = UInt16(bytes[offset])
-        let b = UInt16(bytes[offset + 1])
-        return littleEndian ? (b << 8 | a) : (a << 8 | b)
-    }
-
-    public var data: Data { Data(bytes) }
-
     /// Lowercase hex, space separated, all 64 bytes.
     public var hexString: String { Packet.hex(bytes) }
 

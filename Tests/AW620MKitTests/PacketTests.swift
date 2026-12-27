@@ -31,17 +31,6 @@ import Testing
         #expect(Packet(hexString: String(repeating: "00 ", count: 65)) == nil)
     }
 
-    @Test func uint16LittleEndian() {
-        var packet = Packet()
-        packet.writeUInt16(0x0104, at: 6)
-        #expect(packet[6] == 0x04)
-        #expect(packet[7] == 0x01)
-        #expect(packet.readUInt16(at: 6) == 0x0104)
-        packet.writeUInt16(0x0104, at: 8, littleEndian: false)
-        #expect(packet[8] == 0x01)
-        #expect(packet[9] == 0x04)
-    }
-
     @Test func exactBytesInitializer() {
         #expect(Packet(bytes: Array(repeating: 1, count: 63)) == nil)
         #expect(Packet(bytes: Array(repeating: 1, count: 64)) != nil)
