@@ -22,7 +22,7 @@ enum Diagnostics {
             "Slot: app \(state.library.activeSlot), mouse \(info.map { "\($0.currentProfile)" } ?? "–"), battery \(state.batteryPercent.map { "\($0)%" } ?? "–")",
             "Edits: \(state.draft.changedFields(from: state.library.active.settings).count), held for \(state.heldEdits.count) other profiles",
         ]
-        if let problem = state.problem { lines.append("Problem: \(problem.title). \(problem.advice)") }
+        if let problem = state.visibleProblem { lines.append("Problem: \(problem.title). \(problem.advice)") }
         let messages = logMessages()
         if !messages.isEmpty { lines += ["", "Last messages:"] + messages }
         return lines.joined(separator: "\n")

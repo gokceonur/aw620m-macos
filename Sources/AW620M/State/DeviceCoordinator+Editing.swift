@@ -36,7 +36,7 @@ extension DeviceCoordinator {
 
     private func replaceDraft(with settings: MouseSettings) {
         let old = state.draft.lighting
-        state.draft = settings
+        state.draft = namingButtons(of: settings)
         for (zone, setting) in settings.lighting where setting != old[zone] { preview(setting, on: zone) }
         saveEditsTask?.cancel()
         saveEditsTask = Task { [weak self] in
@@ -45,9 +45,22 @@ extension DeviceCoordinator {
         }
     }
 
+    /// A button without an entry is one that the app knows nothing about. Undo can lead back there from
+    /// an action that is on the mouse by now. The mouse needs a command to give that action up, so the
+    /// button gets the factory function.
+    private func namingButtons(of settings: MouseSettings) -> MouseSettings {
+        var result = settings
+        let known = (state.deviceSettings ?? state.library.active.settings).buttons
+        for button in ButtonID.assignable where result.buttons[button] == nil && known[button] ?? .factoryDefault != .factoryDefault {
+            result.buttons[button] = .factoryDefault
+        }
+        return result
+    }
+
     private func preview(_ setting: LightingSetting, on zone: LightingZone) {
-        // Not reachable: the draft still changes, and `showDraftLighting` writes it later.
-        guard state.isLinked else { return }
+        // Not reachable, or on its way to another slot, which must not get this light. The draft
+        // still changes, and `showDraftLighting` writes it later.
+        guard state.isLinked, state.switchingToSlot == nil else { return }
         previews.show(setting, on: zone)
     }
 
@@ -92,7 +105,7 @@ extension DeviceCoordinator {
     // MARK: Apply
 
     func applyDraft() async {
-        guard let current = state.deviceSettings, !isBusy else { return }
+        guard let current = state.deviceSettings, !state.isBusy else { return }
         // The mouse can already hold what the draft says while the library does not, for example
         // after a DPI stage was changed on the mouse. Then only the library needs the update.
         let written = state.draft
@@ -111,17 +124,22 @@ extension DeviceCoordinator {
             // the mouse holds the whole profile.
             state.library.active.isSynced = true
             state.library.active.isLightingOnMouse = true
+            state.isMouseIncomplete = false
             state.lastSyncDate = Date()
             state.appliedCount += 1
             clearProblem()
             saveLibrary()
         } catch {
             report(error, while: .applying)
+            // Some of the packets may have arrived. Nobody knows which, so the mouse is read again.
+            state.isMouseIncomplete = true
+            state.deviceSettings = nil
         }
         state.isApplying = false
         saveEdits()
         // An edit made while the packets were on their way.
         showDraftLighting()
+        if state.isMouseIncomplete, state.isLinked { await loadFromDevice() }
         await selectPendingProfile()
     }
 

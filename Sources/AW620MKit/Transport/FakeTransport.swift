@@ -139,6 +139,13 @@ public actor FakeTransport: HIDTransport {
         rules.append(rule)
     }
 
+    /// Lets packets with this subcommand vanish, as if the radio link lost them. Nil ends it.
+    public func losePackets(sub: UInt8?) {
+        rules.removeAll { $0.name == "lost" }
+        guard let sub else { return }
+        rules.insert(Rule("lost", matches: { $0[1] == sub }, replies: { _ in [] }), at: 0)
+    }
+
     public func clearWrites() {
         writes.removeAll()
     }

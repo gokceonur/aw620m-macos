@@ -21,7 +21,7 @@ struct MenuBarPopover: View {
             } else {
                 ProfileList(state: state, coordinator: coordinator).padding(Space.small)
             }
-            if let problem = state.problem { ProblemRow(problem: problem) { state.problem = nil } }
+            if let problem = state.visibleProblem { ProblemRow(problem: problem) { coordinator.dismissProblem() } }
             Divider()
             footer
         }

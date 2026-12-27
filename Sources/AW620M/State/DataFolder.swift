@@ -76,8 +76,7 @@ struct DataFolder {
         let kept = (try? setAside())??.lastPathComponent
         return Problem(
             title: isNewer ? "Your profiles come from a newer version of this app" : "\(name) could not be read",
-            advice: kept.map { "The app started with default values. The old file is kept as “\($0)”." } ?? "The app started with default values.",
-            staysUntilDismissed: true
+            advice: kept.map { "The app started with default values. The old file is kept as “\($0)”." } ?? "The app started with default values."
         )
     }
 }

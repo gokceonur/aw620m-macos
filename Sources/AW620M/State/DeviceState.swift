@@ -60,7 +60,15 @@ final class DeviceState {
     var switchingToSlot: Int?
     /// Counts successful applies, so that a view can confirm each one.
     var appliedCount = 0
+    /// True while the mouse erases itself. Nothing else may talk to it.
+    var isResetting = false
+    /// True after an Apply that failed halfway: the mouse holds a part of it. Until the next complete
+    /// write, the stored profile is right and the mouse is not.
+    var isMouseIncomplete = false
     var problem: Problem?
+    /// A file that could not be read when the app started. It is about data of the user, so it waits
+    /// until they dismiss it, whatever else goes wrong or right.
+    var fileProblem: Problem?
 
     // MARK: App
 
@@ -78,15 +86,26 @@ extension DeviceState {
 
     /// True when the mouse can take a change now.
     var isReady: Bool {
-        isLinked && deviceSettings != nil && !isApplying && !isLoadingSettings && switchingToSlot == nil
+        isLinked && deviceSettings != nil && !isBusy
     }
+
+    /// True while an operation of several packets runs.
+    var isBusy: Bool { isLoadingSettings || isApplying || isResetting || switchingToSlot != nil }
+
+    /// The slot that is active, or will be in a moment.
+    var upcomingSlot: Int { switchingToSlot ?? library.activeSlot }
+
+    var visibleProblem: Problem? { problem ?? fileProblem }
 
     var activeProfile: MouseProfile { library.active }
 
     /// The profile as the UI should draw it: with the edits that were not applied yet, so that a
     /// color appears in the profile list while the user drags the color picker.
     func displayedSettings(for profile: MouseProfile) -> MouseSettings {
-        profile.slot == library.activeSlot ? draft : (heldEdits[profile.slot]?.draft ?? profile.settings)
+        if profile.slot == library.activeSlot { return draft }
+        guard let held = heldEdits[profile.slot] else { return profile.settings }
+        // The profile can have changed since, for example through "Copy to all profiles".
+        return held.draft.rebased(from: held.base, onto: profile.settings)
     }
 
     /// True when the user changed something that Apply did not write yet.
@@ -126,7 +145,10 @@ extension DeviceState {
     /// What Apply is going to write, for example "DPI and 2 buttons changed".
     var editSummary: String {
         let fields = draft.changedFields(from: library.active.settings)
-        guard !fields.isEmpty else { return hasUnappliedEdits ? "DPI stage changed" : "The mouse may show another light" }
+        guard !fields.isEmpty else {
+            if hasUnappliedEdits { return "DPI stage changed" }
+            return onlyLightDiffers ? "The mouse may show another light" : "The mouse holds other values"
+        }
         var parts: [String] = []
         if fields.contains(where: { if case .dpiStage = $0 { true } else { false } }) { parts.append("DPI") }
         if fields.contains(.pollingRate) { parts.append("polling rate") }
@@ -135,6 +157,13 @@ extension DeviceState {
         if buttons > 0 { parts.append(buttons == 1 ? "1 button" : "\(buttons) buttons") }
         parts[0] = parts[0].prefix(1).uppercased() + parts[0].dropFirst()
         return parts.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) + " changed"
+    }
+
+    /// True when the mouse holds this profile except, perhaps, for its light.
+    var onlyLightDiffers: Bool {
+        guard let deviceSettings else { return true }
+        let diff = MouseSettings.diff(from: deviceSettings, to: draft)
+        return !diff.touchesProfileSettings && diff.buttons.isEmpty
     }
 
     var connectionDescription: String {

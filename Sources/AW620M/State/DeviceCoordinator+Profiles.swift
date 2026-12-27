@@ -13,18 +13,23 @@ extension DeviceCoordinator {
     func selectProfile(_ slot: Int) async {
         state.automation.userSelectedProfile()
         state.pendingSlot = nil
-        guard slot != state.library.activeSlot else { return }
+        guard slot != state.upcomingSlot else { return }
+        guard !state.isBusy else {
+            state.pendingSlot = slot
+            return
+        }
         await activateProfile(slot)
+        await selectPendingProfile()
     }
 
     /// The user asked for a profile from somewhere else: a global shortcut or a link. When the mouse
-    /// cannot take it now, it gets the profile as soon as it is back.
+    /// cannot take it now, it gets the profile as soon as it can. The last request wins.
     func requestProfile(_ slot: Int) async {
         guard ProfileLibrary.slots.contains(slot) else { return }
         state.automation.userSelectedProfile()
-        guard slot != state.library.activeSlot else {
+        guard slot != state.upcomingSlot else {
             state.pendingSlot = nil
-            announceProfile()
+            if state.switchingToSlot == nil { announceProfile() }
             return
         }
         state.pendingSlot = slot
@@ -32,11 +37,13 @@ extension DeviceCoordinator {
     }
 
     func requestProfile(stepping offset: Int) async {
-        await requestProfile(ProfileLibrary.slot(stepping: state.pendingSlot ?? state.library.activeSlot, by: offset))
+        await requestProfile(ProfileLibrary.slot(stepping: state.pendingSlot ?? state.upcomingSlot, by: offset))
     }
 
+    /// Makes the mouse match the profile. Callers follow with `selectPendingProfile`, because another
+    /// profile may have been asked for in the meantime.
     private func activateProfile(_ slot: Int) async {
-        guard ProfileLibrary.slots.contains(slot), !isBusy else { return }
+        guard ProfileLibrary.slots.contains(slot), !state.isBusy else { return }
         previews.cancel()
         state.switchingToSlot = slot
         do {
@@ -50,6 +57,7 @@ extension DeviceCoordinator {
             state.library.activeSlot = slot
             state.deviceInformation = activation.information
             state.deviceSettings = activation.settings
+            state.isMouseIncomplete = false
             state.draft = Self.editable(profile)
             state.history.removeAll()
             previews.didWrite(activation.settings.lighting)
@@ -68,12 +76,16 @@ extension DeviceCoordinator {
     /// Selects `pendingSlot`, if the mouse can take it now. Called again whenever something that was
     /// in the way may be gone: the mouse woke up, or another operation ended.
     func selectPendingProfile() async {
-        guard let slot = state.pendingSlot, state.isLinked, state.deviceSettings != nil, !isBusy else { return }
-        await activateProfile(slot)
-        // After a failure the slot stays pending; the next status report tries again.
-        guard state.library.activeSlot == slot else { return }
-        if state.pendingSlot == slot { state.pendingSlot = nil }
-        announceProfile()
+        while let slot = state.pendingSlot, state.isReady {
+            if slot != state.library.activeSlot { await activateProfile(slot) }
+            // After a failure the slot stays pending; the next status report tries again.
+            guard state.library.activeSlot == slot else { return }
+            // Another profile may have been asked for during the switch. Then this one was not the last.
+            if state.pendingSlot == slot {
+                state.pendingSlot = nil
+                announceProfile()
+            }
+        }
     }
 
     /// The mouse is on another slot than the app thought: a button with "Next profile", another
@@ -82,7 +94,8 @@ extension DeviceCoordinator {
         if slot != state.pendingSlot { state.automation.userSelectedProfile() }
         state.pendingSlot = nil
         await activateProfile(slot)
-        if state.library.activeSlot == slot { announceProfile() }
+        if state.library.activeSlot == slot, state.pendingSlot == nil { announceProfile() }
+        await selectPendingProfile()
     }
 
     private func announceProfile() {
@@ -102,17 +115,25 @@ extension DeviceCoordinator {
         automationTask = Task { [weak self, automationDelay] in
             try? await Task.sleep(for: automationDelay)
             guard let self, !Task.isCancelled else { return }
-            let active = self.state.library.activeSlot
-            let target = self.state.automation.appBecameActive(bundleIdentifier, rules: self.state.preferences.rules, currentSlot: active)
-            self.state.pendingSlot = target == active ? nil : target
-            await self.selectPendingProfile()
+            // Only the waiting can be cancelled. The switch runs in a task of its own: a switch that
+            // stops halfway leaves the mouse on a slot that the app does not know about.
+            Task { await self.follow(bundleIdentifier) }
         }
+    }
+
+    private func follow(_ bundleIdentifier: String?) async {
+        // A profile that the user asked for while the mouse slept counts as the current one.
+        let current = state.pendingSlot ?? state.upcomingSlot
+        let target = state.automation.appBecameActive(bundleIdentifier, rules: state.preferences.rules, currentSlot: current)
+        state.pendingSlot = target == state.upcomingSlot ? nil : target
+        await selectPendingProfile()
     }
 
     func stopAutomation() {
         automationTask?.cancel()
+        // A profile that the user asked for still comes; one that a rule asked for does not.
+        if state.automation.activeRule != nil { state.pendingSlot = nil }
         state.automation.reset()
-        state.pendingSlot = nil
     }
 
     // MARK: Buttons the app carries out
@@ -136,7 +157,7 @@ extension DeviceCoordinator {
     }
 
     private func stepProfile(by steps: Int) async {
-        guard state.deviceSettings != nil, !isBusy else { return }
+        guard state.deviceSettings != nil, !state.isBusy else { return }
         do {
             // Count from the slot the mouse is on. It can be ahead of the app when a button with the
             // firmware's "Next profile" was pressed a moment ago.
@@ -146,7 +167,8 @@ extension DeviceCoordinator {
             state.pendingSlot = nil
             let target = ProfileLibrary.slot(stepping: info.currentProfile, by: steps)
             await activateProfile(target)
-            if state.library.activeSlot == target { announceProfile() }
+            if state.library.activeSlot == target, state.pendingSlot == nil { announceProfile() }
+            await selectPendingProfile()
         } catch {
             report(error, while: .switchingProfile)
         }
@@ -199,7 +221,10 @@ extension DeviceCoordinator {
 
     /// Erases the mouse and puts the app's profiles back to their defaults. Names are kept.
     func factoryReset() async {
-        guard !isBusy else { return }
+        guard !state.isBusy else { return }
+        // A status report in the middle must not bring an old profile back.
+        state.isResetting = true
+        previews.forget()
         do {
             try await device.factoryReset()
             try? await Task.sleep(for: .milliseconds(500))
@@ -209,14 +234,17 @@ extension DeviceCoordinator {
             previews.forget()
             state.history.removeAll()
             state.heldEdits.removeAll()
+            state.pendingSlot = nil
+            state.isMouseIncomplete = false
             state.deviceSettings = nil
             state.draft = Self.editable(state.library.active)
             saveLibrary()
             saveEdits()
-            await loadFromDevice()
         } catch {
             report(error, while: .resetting)
         }
+        state.isResetting = false
+        if state.deviceSettings == nil { await loadFromDevice() }
     }
 
     // MARK: Files

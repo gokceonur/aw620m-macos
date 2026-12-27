@@ -154,7 +154,7 @@ struct ApplyBar: View {
     private enum Content: Equatable { case nothing, problem, edits, confirmation }
 
     private var content: Content {
-        if state.problem != nil { return .problem }
+        if state.visibleProblem != nil { return .problem }
         if state.needsApply { return .edits }
         return isConfirming ? .confirmation : .nothing
     }
@@ -186,7 +186,7 @@ struct ApplyBar: View {
     @ViewBuilder private var message: some View {
         switch content {
         case .problem:
-            if let problem = state.problem {
+            if let problem = state.visibleProblem {
                 text(problem.title, problem.advice, symbol: "exclamationmark.triangle.fill", color: .orange)
             }
         case .edits:
@@ -213,7 +213,7 @@ struct ApplyBar: View {
     @ViewBuilder private var actions: some View {
         if state.isApplying { ProgressView().controlSize(.small) }
         if content == .problem {
-            Button("Dismiss") { state.problem = nil }.buttonStyle(.quiet)
+            Button("Dismiss") { coordinator.dismissProblem() }.buttonStyle(.quiet)
         } else if state.hasUnappliedEdits {
             Button("Revert") { coordinator.revertDraft() }
                 .buttonStyle(.quiet)
@@ -229,7 +229,9 @@ struct ApplyBar: View {
 
     private var hint: String {
         if !state.isLinked { return "Kept here until the mouse is back" }
-        if !state.hasUnappliedEdits { return "It cannot report its light. Apply writes this one." }
+        if !state.hasUnappliedEdits {
+            return state.onlyLightDiffers ? "It cannot report its light. Apply writes this one." : "Apply writes this profile again."
+        }
         return "Not saved on the mouse yet"
     }
 }

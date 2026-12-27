@@ -43,11 +43,13 @@ final class DeviceCoordinator {
         state.preferences = contents.preferences
         state.batteryHistory = contents.battery
         state.isFirstLaunch = contents.isNew
-        state.problem = contents.problem
+        state.fileProblem = contents.problem
         state.heldEdits = contents.edits
         state.draft = Self.editable(state.library.active)
         restoreEdits()
-        previews.onFailure = { [weak self] in self?.report($0, while: .showingLight) }
+        previews.onResult = { [weak self] error in
+            if let error { self?.report(error, while: .showingLight) } else { self?.clearProblem(of: .showingLight) }
+        }
     }
 
     // MARK: Lifecycle
@@ -111,13 +113,20 @@ final class DeviceCoordinator {
     private func reportInBackground(_ error: any Error) {
         if let error = error as? DeviceError, error.meansMouseIsAway {
             Log.mouse.info("read skipped: \(error, privacy: .public)")
-        } else {
+        } else if state.problem == nil {
+            // Never in place of the answer to something that the user did.
             report(error, while: .readingMouse)
         }
     }
 
-    func clearProblem() {
-        if state.problem?.staysUntilDismissed != true { state.problem = nil }
+    /// - Parameter activity: Clears only a message about this activity. Nil clears any.
+    func clearProblem(of activity: Problem.Activity? = nil) {
+        if activity == nil || state.problem?.activity == activity { state.problem = nil }
+    }
+
+    /// The user read the message. The one about a file comes last.
+    func dismissProblem() {
+        if state.problem != nil { state.problem = nil } else { state.fileProblem = nil }
     }
 
     // MARK: Reading
@@ -132,14 +141,10 @@ final class DeviceCoordinator {
         return settings
     }
 
-    var isBusy: Bool {
-        state.isLoadingSettings || state.isApplying || state.switchingToSlot != nil
-    }
-
     /// Reads what the mouse can report for the profile it is on. Nothing is written, unless the
     /// mouse turns out to be on another slot than the app thought: then that profile is activated.
     func loadFromDevice() async {
-        guard !isBusy else { return }
+        guard !state.isBusy else { return }
         state.isLoadingSettings = true
         var slotToFollow: Int?
         do {
@@ -155,15 +160,17 @@ final class DeviceCoordinator {
                 // can write it.
                 let onMouse = snapshot.merged(with: profile.settings, lightingIsOnMouse: profile.isLightingOnMouse)
                 let base = Self.editable(profile)
-                profile.settings = profile.settings.adoptingDeviceValues(of: onMouse)
-                profile.isSynced = true
+                if !state.isMouseIncomplete {
+                    profile.settings = profile.settings.adoptingDeviceValues(of: onMouse)
+                    profile.isSynced = true
+                }
                 state.library[slot] = profile
                 state.deviceSettings = onMouse
                 // The mouse was away: asleep, unplugged, or not read yet. Edits made before stay.
                 state.draft = state.draft.rebased(from: base, onto: Self.editable(profile))
                 showDraftLighting()
                 state.lastSyncDate = Date()
-                clearProblem()
+                clearProblem(of: .readingMouse)
                 saveLibrary()
             }
         } catch {
@@ -178,11 +185,11 @@ final class DeviceCoordinator {
     /// each periodic status report. It also notices a profile change made on the mouse
     /// (a button assigned to "Next profile").
     func refreshDeviceInformation() async {
-        guard !isBusy, state.deviceSettings != nil else { return }
+        guard !state.isBusy, state.deviceSettings != nil else { return }
         do {
             let info = try await device.readDeviceInformation()
             // While the mouse sleeps the dongle answers with an empty block; ignore it.
-            guard info.isMousePresent, !isBusy else { return }
+            guard info.isMousePresent, !state.isBusy else { return }
             let slot = ProfileLibrary.slot(forDeviceProfile: info.currentProfile)
             if slot != state.library.activeSlot {
                 await followMouse(to: slot)
@@ -191,7 +198,10 @@ final class DeviceCoordinator {
             let stageChanged = state.deviceSettings?.dpi.activeIndex != info.dpi.activeIndex
             state.deviceInformation = info
             state.deviceSettings?.dpi = info.dpi
-            state.draft.dpi.activeIndex = info.dpi.activeIndex
+            // A stage that the user picked while the mouse slept, or that moved with "Sort", waits in
+            // the draft for Apply. Only a new choice on the mouse replaces it.
+            if stageChanged { state.draft.dpi.activeIndex = Self.stage(for: info.dpi, in: state.draft.dpi) }
+            clearProblem(of: .readingMouse)
             if state.library.active.settings.dpi.activeIndex != info.dpi.activeIndex {
                 state.library.active.settings.dpi.activeIndex = info.dpi.activeIndex
                 saveLibrary()
@@ -203,6 +213,12 @@ final class DeviceCoordinator {
             reportInBackground(error)
         }
         await selectPendingProfile()
+    }
+
+    /// Where the draft finds the speed that the mouse uses now. "Sort" may have moved it.
+    private static func stage(for mouse: DPIStages, in draft: DPIStages) -> Int {
+        if draft.values[mouse.activeIndex] == mouse.activeValue { return mouse.activeIndex }
+        return draft.values.firstIndex(of: mouse.activeValue) ?? mouse.activeIndex
     }
 
     // MARK: Files
@@ -310,6 +326,7 @@ final class DeviceCoordinator {
             }
         case .link(true):
             state.connection = .linked
+            clearProblem()
             if state.deviceSettings == nil { Task { await loadFromDevice() } }
         case .link(false):
             state.connection = .dongleOnlyMouseOff

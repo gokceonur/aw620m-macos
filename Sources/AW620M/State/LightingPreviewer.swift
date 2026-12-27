@@ -6,28 +6,33 @@ import Foundation
 @MainActor
 final class LightingPreviewer {
     private let device: MouseDevice
-    /// One task per zone, so that a change of three zones at once does not cancel two of them.
-    private var tasks: [LightingZone: Task<Void, Never>] = [:]
+    /// The waiting before a write, one task per zone, so that a change of three zones at once does not
+    /// cancel two of them.
+    private var waiting: [LightingZone: Task<Void, Never>] = [:]
     /// The light that the app last wrote, as far as it knows.
     private(set) var shown: [LightingZone: LightingSetting] = [:]
-    var onFailure: ((any Error) -> Void)?
+    /// Called after every write; the error is nil when it worked.
+    var onResult: (((any Error)?) -> Void)?
 
     init(device: MouseDevice) {
         self.device = device
     }
 
     func show(_ setting: LightingSetting, on zone: LightingZone) {
-        tasks[zone]?.cancel()
-        tasks[zone] = Task { [weak self, device] in
+        waiting[zone]?.cancel()
+        waiting[zone] = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(100))
-            guard !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled else { return }
+            // From here on the write cannot be cancelled: the packet may be on its way already.
+            self.waiting[zone] = nil
             do {
-                try await device.previewLighting(zone, setting)
-                self?.shown[zone] = setting
+                try await self.device.previewLighting(zone, setting)
+                self.shown[zone] = setting
+                self.onResult?(nil)
             } catch let error as DeviceError where error.meansMouseIsAway {
                 // Written when the mouse is back, see `DeviceCoordinator.showDraftLighting`.
             } catch {
-                self?.onFailure?(error)
+                self.onResult?(error)
             }
         }
     }
@@ -38,8 +43,8 @@ final class LightingPreviewer {
     }
 
     func cancel() {
-        for task in tasks.values { task.cancel() }
-        tasks.removeAll()
+        for task in waiting.values { task.cancel() }
+        waiting.removeAll()
     }
 
     /// After a factory reset nothing is known about the light.

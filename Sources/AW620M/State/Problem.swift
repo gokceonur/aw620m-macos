@@ -15,8 +15,8 @@ struct Problem: Equatable {
     let title: String
     /// Why, and what helps.
     let advice: String
-    /// True for a message about lost or replaced data. A later success must not hide it.
-    var staysUntilDismissed = false
+    /// What the app was doing. A later success of the same kind takes the message away.
+    var activity: Activity?
 }
 
 extension Problem {
@@ -38,7 +38,7 @@ extension Problem {
     }
 
     init(_ error: any Error, while activity: Activity) {
-        self.init(title: activity.failure, advice: Problem.advice(for: error))
+        self.init(title: activity.failure, advice: Problem.advice(for: error), activity: activity)
     }
 
     private static func advice(for error: any Error) -> String {

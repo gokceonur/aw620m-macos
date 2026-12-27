@@ -180,6 +180,8 @@ public actor MouseDevice {
     public func send(_ packet: Packet, expectingReply matcher: ReplyMatcher? = nil) async throws -> [UInt8]? {
         await acquire()
         defer { release() }
+        // The caller may have given up while the packet waited in the queue.
+        try Task.checkCancellation()
         guard info != nil else { throw DeviceError.notAttached }
 
         var attempt = 0
