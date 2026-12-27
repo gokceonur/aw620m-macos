@@ -167,11 +167,12 @@ extension DeviceCoordinator {
         edit(isWhole: true) { draft in
             var new = Self.editable(MouseProfile(slot: slot, settings: settings))
             new.dpi.activeIndex = draft.dpi.activeIndex
-            // A button that the source does not mention has its factory function there.
-            let isKnown = state.deviceSettings != nil
-            for button in ButtonID.assignable where new.buttons[button] == nil && (isKnown || draft.buttons[button] != nil) {
+            // A button that the source does not mention has its factory function there. That needs an
+            // entry only where the button does something else now.
+            for button in ButtonID.assignable where new.buttons[button] == nil && state.action(of: button) != .factoryDefault {
                 new.buttons[button] = .factoryDefault
             }
+            for button in ButtonID.assignable where new.buttons[button] == nil { new.buttons[button] = draft.buttons[button] }
             new.buttons[.left] = draft.buttons[.left]
             draft = new
         }

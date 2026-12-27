@@ -146,6 +146,8 @@ public extension MouseDevice {
         let information = diff.touchesProfileSettings ? try await readDeviceInformation() : snapshot.information
         var settings = target
         settings.profileIndex = profile.slot
+        // A button that the profile says nothing about does what the mouse reports for it.
+        settings.buttons.merge(current.buttons) { stored, _ in stored }
         return ProfileActivation(information: information, settings: settings, written: diff)
     }
 

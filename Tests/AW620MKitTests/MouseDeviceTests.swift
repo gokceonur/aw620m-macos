@@ -223,6 +223,21 @@ import Testing
         await device.stop()
     }
 
+    /// The app shows a button without an entry as "unknown", so the result must name all of them.
+    @Test func activationReportsEveryButton() async throws {
+        let transport = FakeTransport.demo()
+        let device = MouseDevice(transport: transport, policy: RetryPolicy(maxAttempts: 2, backoff: [.milliseconds(5)], replyTimeout: .seconds(2), statusRefreshInterval: nil, requestStatusOnAttach: false))
+        try await device.start()
+        try await device.waitForAttach(timeout: .seconds(1))
+        var profile = MouseProfile.factoryDefault(slot: 2)
+        profile.isSynced = true
+        profile.settings.buttons = [.side1: .sniper]
+        let activation = try await device.activateProfile(profile)
+        #expect(activation.settings.buttons[.side1] == .sniper)
+        #expect(Set(activation.settings.buttons.keys) == Set(ButtonAction.physicalButtons))
+        await device.stop()
+    }
+
     @Test func applyNeverWritesTheLeftButton() async throws {
         let transport = FakeTransport.demo()
         let device = MouseDevice(transport: transport, policy: .test)
@@ -315,7 +330,10 @@ import Testing
         profile.settings.dpi = DPIStages(values: [400, 500, 600, 700, 800], activeIndex: 3)
         profile.settings.buttons[.side2] = .keyboard(KeyboardKey(usage: 0x68))
         let activation = try await device.activateProfile(profile)
-        #expect(activation.settings == profile.settings)
+        #expect(activation.settings.dpi == profile.settings.dpi)
+        #expect(activation.settings.lighting == profile.settings.lighting)
+        #expect(activation.settings.buttons[.side2] == .keyboard(KeyboardKey(usage: 0x68)))
+        #expect(activation.settings.buttons[.side1] == .factoryDefault)
         #expect(activation.written.dpi == profile.settings.dpi)
         #expect(activation.information.dpi == profile.settings.dpi)
         let subs = await transport.writes.map { [$0[0], $0[1]] }
