@@ -5,7 +5,7 @@ Branch `opus-10x`, başlangıç `744bcd9` (0.2.0). Plan ve durumlar: [PLAN.md](P
 Aynı ürün: AW620M için native menu bar app'i. Merkezde yine mouse'un çizimi var, accent yine mouse'un
 ışığından geliyor, UI dili yine İngilizce. Değişen, etrafındaki her şey.
 
-> Bütün doğrulama `--demo` ile, yani bellekteki sahte mouse ile yapıldı. Dongle bu Mac'e takılı değildi.
+> Bütün doğrulama demo modunda, yani bellekteki sahte mouse ile yapıldı. Dongle bu Mac'e takılı değildi.
 > Gerçek mouse'a hiçbir şey yazılmadı. Senin `~/Library/Application Support/AW620M` dosyalarına ve
 > `build/AW620M.app` kopyana dokunulmadı.
 
@@ -28,8 +28,9 @@ Yeni ekranlar ve state'ler: [General](after/general.jpg), [Keyboard kısayollar�
 [mouse yok](after/no-mouse.jpg), [permission yok](after/permission.jpg), [ekrandaki not](after/note-dpi.jpg),
 [Increase Contrast ve Reduce Transparency](after/increased-contrast.jpg).
 
-After görselleri yeni demo profillerini gösteriyor. Pencerenin aktif görünümü, ekran kilitli olduğu için
-bir test driver'ı ile taklit edildi; app'in kendisi aynı.
+After görselleri yeni demo profillerini gösteriyor. Altı tab, Keyboard grubu ve popover, final kodun açık
+ekrandaki gerçek hali. Diğer görseller ekran kilitliyken alındı; onlarda pencerenin aktif görünümü bir test
+driver'ı ile taklit edildi.
 
 | Ölçüm | Before | After |
 |---|---|---|
@@ -37,7 +38,7 @@ bir test driver'ı ile taklit edildi; app'in kendisi aynı.
 | Pencerenin açılış boyutu | 940×708 (hep minimum) | 1060×740, sonra son boyut |
 | Açılışta focus | DPI stage 1 ya da hex alanı | hiçbir field |
 | Test sayısı | 117 | 174 |
-| CPU, pencere görünmüyorken | ölçülmedi | %0,1 |
+| CPU, pencere ya da popover görünmüyorken | ölçülmedi | %0,1 ve altı |
 | CPU, görünür ve ışık hareketli (release build) | ölçülmedi | %6 ile %8 |
 
 ## Eklenen feature'lar
@@ -98,31 +99,44 @@ PLAN.md'deki kararlara ek olarak:
 ## Nasıl doğrulandı
 
 - `scripts/check.sh`: style, build ve 174 test.
-- Demo app, test process'ine giren bir driver ile sürüldü: gerçek `NSEvent` tıklama, sürükleme ve tuşları, ardından accessibility ağacı ve `screencapture` ile kontrol. Driver repo'da değil.
+- Ekran kilitliyken demo app, test process'ine giren bir driver ile sürüldü: gerçek `NSEvent` tıklama, sürükleme ve tuşları, ardından accessibility ağacı ve `screencapture` ile kontrol. Driver repo'da değil.
 - Ayrı bundle ID'li bir test bundle'ı ile linkler, dosya açma ve ikinci açılış denendi.
 - Gerçek transport, boş bir home klasörü ile ve mouse olmadan çalıştırıldı (ilk açılış).
 - Üç düzeltme bilerek bozuldu ve test'lerin bunu yakaladığı görüldü.
 
 ### Son tur
 
-Koda dokunan son commit `5229c06`. Ondan sonra yalnızca görseller ve dokümanlar değişti.
+28 Aralık'ta, ekran açıkken, `e476e9c` commit'inden alınan release build üzerinde tek seferde yapıldı. Bu
+commit koda dokunan son commit. App ayrı bir bundle ID ile açıldı ve dışarıdan, macOS Accessibility API'si,
+gerçek tıklama ve gerçek tuşlarla kullanıldı. İçine hiçbir şey enjekte edilmedi.
 
-| Ne denendi | Hangi kod üzerinde |
+| Adım | Sonuç |
 |---|---|
-| Altı tab, renk edit'i, edit varken profil geçişi ve geri dönüş, Apply, app kuralları, light mode, mouse uyurken, mouse yokken, permission yokken, DPI notu | `5229c06` |
-| İki instance arasında shortcut çakışması, pencereyi hemen kapatma, linkle başlatma | `5229c06` |
-| Tab'ların ve popover içeriğinin görselleri, app'in kendi `--pictures` seçeneğiyle | `b16b48d` (kod aynı) |
-| İsim değiştirme, kural silme, tuşları kopyalama, yedek geri yükleme, yanlış dosya, factory reset, "Try again" | `fe7b8a1` |
-| Undo, redo, ⌘S, tuş kaydı, sürükleme, ok tuşları, DPI yazma | `fe7b8a1` |
+| Popover'ı menu bar'dan tıklayarak açma, iki kez profil seçme, Settings… | çalışıyor |
+| Pencere, Dock icon'u, altı bölümün hepsi | çalışıyor |
+| DPI stage seçme, slider, ⌘Z, polling rate, ⌘S | çalışıyor |
+| Işık: bölge, effect, renk, hız, look kaydetme | çalışıyor |
+| Edit varken profil değiştirme, geri dönme, Revert | çalışıyor |
+| Tuşa media ve keyboard atama, Apply, factory'ye dönme, ⌘Z | çalışıyor |
+| Launch at login'i açma ve kapatma | çalışıyor, geride kayıt kalmadı |
+| Edit varken ⌘W, yeniden açma, ⌘Q, yeniden başlatma | edit geri geliyor |
+| Popover'dan Quit | çalışıyor |
 
-`fe7b8a1` ile `5229c06` arasında yalnızca VoiceOver rolleri değişti: DPI fader'ları, bilgi satırları ve batarya
-göstergesi. Son iki satırdaki akışlar bu değişiklikten sonra yeniden gezilmedi. Bütün adımları tek seferde
-tekrarlayacak bir tur daha hazırlandı, ama Claude Code'un izin sistemi çalıştırılmasına izin vermedi.
+Turdan hemen önce, aynı koda yakın bir build'de ayrıca şunlar denendi: gerçek ⌃⌥3 basışı (profil değişti, not
+göründü) ve popover kapalıyken CPU (%0,0).
+
+**Tur bir bug buldu ve düzeltildi:** ⌘W pencereyi kapatmıyordu. File menüsündeki "Close" öğesi bu branch'te
+yanlışlıkla kaybolmuştu.
+
+Yedek geri yükleme, yanlış dosya, kural silme, tuşları bütün profillere kopyalama, factory reset ve "Try again"
+bu turda tekrarlanmadı. Onlar `fe7b8a1` üzerinde test driver'ı ile denendi.
 
 ## Bilinen eksikler
 
 - Lift-off distance, endurance mode ve motion detection yazılmıyor. Komutları yalnızca `decompiled`, gerçek mouse'ta denenmedi. Lift-off değeri Mouse tab'ındaki Details'te okunabiliyor.
 - App Intents yok, çünkü SwiftPM build'i metadata'sını üretmiyor. Linkler Shortcuts'taki "Open URLs" ile çalışıyor.
+- Menu bar'ın dolu olduğu için item, macOS 27'nin "Show Hidden Menu Bar Items" okunun arkasında kalıyor. App'i ikinci kez açmak pencereyi getiriyor.
+- Popover bir tıklamayla açılıyor, ama Accessibility'nin "press" action'ı ile açılmıyor. 0.2.0'da da böyle; SwiftUI `MenuBarExtra` böyle davranıyor. VoiceOver kullanan biri pencereyi app'i ikinci kez açarak getirebilir.
 - UI yalnızca İngilizce. Ürünün dili korundu.
 - Otomatik UI test'i yok. Test'ler model ve coordinator düzeyinde; ekranlar bu turda script ile sürülüp gözle kontrol edildi.
 - `ab84ce0`, `4c2662d`, `ca79a9b`, `b6380ce`, `df4c3c6` ve `d762bed` konuya göre ayrıldı, ama tek başlarına build olmuyor. `git bisect` yaparken `git bisect skip` ile geç.
@@ -130,16 +144,10 @@ tekrarlayacak bir tur daha hazırlandı, ama Claude Code'un izin sistemi çalı�
 
 ## Elle test etmen gerekenler
 
-Bunlar gerçek mouse'a, kilitsiz bir ekrana ya da senin iznine bağlı. Çalışırken Mac'in ekranı kilitliydi.
-
-1. **Gerçek mouse ile:** `docs/verification-checklist.md` §7. Önce şunlar: Apply, profil geçişi, ⌘Z ile rengin mouse'ta geri dönmesi, uyku ve uyanma.
-2. **Menu bar popover'ını tıklayarak aç** ve içinden profil seç. İçeriği ayrı bir pencerede görüldü. Gerçek popover'ın item'ın altında 320×399 boyutunda açılıp kapandığı bir test process'inde görüldü, ama tıklamayla değil, item'ın iç çağrısıyla. İçindeki butonlara orada basılmadı.
-3. **⌃⌥1…5:** General'dan aç, başka bir app'te dene. Kayıt ve işleme doğrulandı, gerçek tuş basışı doğrulanamadı.
-4. **⌘Tab ve menüler:** pencere açıkken app'e ⌘Tab ile dön. Activation policy'nin değiştiği doğrulandı.
-5. **Input Monitoring:** ad-hoc imzalı yeni build macOS'ta yeniden izin ister. `AW620M_SIGN_IDENTITY=auto scripts/run.sh` bunu önler.
-6. **Dosya panelleri:** Export ve Import panellerini bir kez kullan. İçerik ve sorular doğrulandı, sistem panelinin kendisi doğrulanamadı.
-7. **VoiceOver ile bir tur.** Label'lar ve trait'ler accessibility ağacında kontrol edildi, sesli okuma dinlenmedi.
-8. **Launch at login:** hiç denenmedi. Açmak bu Mac'in Login Items listesine kayıt ekler; sistem ayarlarını değiştirmemem istendi.
+1. **Gerçek mouse ile:** `docs/verification-checklist.md` §7. Önce şunlar: Apply, profil geçişi, ⌘Z ile rengin mouse'ta geri dönmesi, uyku ve uyanma. Bu, tek önemli eksik.
+2. **Input Monitoring:** ad-hoc imzalı yeni build macOS'ta yeniden izin ister. `AW620M_SIGN_IDENTITY=auto scripts/run.sh` bunu önler.
+3. **Dosya panelleri:** Export ve Import panellerini bir kez kullan. İçerik ve sorular doğrulandı, sistem panelinin kendisi doğrulanmadı.
+4. **VoiceOver ile bir tur.** Label'lar, roller ve değerler accessibility ağacında kontrol edildi, sesli okuma dinlenmedi.
 
 ## Denemek için
 

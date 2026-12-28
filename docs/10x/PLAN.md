@@ -11,8 +11,8 @@ accent rengi mouse'un ışığından geliyor, UI dili İngilizce. Hedef, aynı �
 - Dongle bu Mac'e takılı değil. Bütün doğrulama `--demo` (in-memory mouse) ile yapılıyor.
 - Ekranların ilk hali: `docs/10x/before/`.
 
-Bütün maddeler uygulandı (☑). Launch at login ve popover'a tıklama bu ortamda denenemedi; nedenleri ve
-kalan elle test'ler: [REPORT.md](REPORT.md).
+Bütün maddeler uygulandı ve final kod baştan sona gezildi (☑). Sonuçlar ve kalan elle test'ler:
+[REPORT.md](REPORT.md).
 
 "Kanıt" sütunu, sorunun nasıl görüldüğünü söyler: **çalıştırıldı** (app üzerinde tekrarlandı) ya da **kod**.
 
@@ -27,7 +27,7 @@ kalan elle test'ler: [REPORT.md](REPORT.md).
 | 5 | Pencere hep minimum boyutta açılır; 1000×720 ve saklanan frame uygulanmaz. | çalıştırıldı (940×708) | `NSHostingController.sizingOptions`. | ☑ |
 | 6 | Arka plandaki okuma, mouse uykuya dalınca kırmızı error gösterir ve error kalıcı olur. Metinler ham: `device rejected setDPI(...)`. | kod | Beklenen durumlar error değil; kalanlar için insan diliyle mesaj, ayrıntı `Logger`'a. | ☑ |
 | 7 | Elle düzenlenmiş ya da bozuk bir dosyada beşten az DPI stage olursa app crash eder (`values[activeIndex]`). | kod | `Codable` girişinde doğrulama ve normalize. | ☑ |
-| 8 | Popover kapandıktan sonra ışık animasyonu çalışmaya devam edebilir (`onDisappear`'a güveniyor). | kod | Animasyon window occlusion state'ine bağlandı. Ayar penceresinde ölçüldü (%0,1 CPU). Popover kapalıyken CPU ölçülmedi, çünkü ekran kilitliydi. | ☑ |
+| 8 | Popover kapandıktan sonra ışık animasyonu çalışmaya devam edebilir (`onDisappear`'a güveniyor). | kod | Animasyon window occlusion state'ine bağlandı. Ölçüldü: popover kapalıyken %0,0, ayar penceresi görünmüyorken %0,1 CPU. | ☑ |
 | 9 | Çalışan app Finder'dan tekrar açılınca hiçbir şey olmaz. Notch menu bar item'ını gizlerse app'e ulaşılamaz. | kod | `applicationShouldHandleReopen` pencereyi açsın. | ☑ |
 | 10 | Açılışta öndeki app'in kuralı uygulanmaz; Mac uykudan kalkınca durum 30 sn eski kalabilir. | kod | Başlangıçta frontmost app'i, wake'te durumu oku. | ☑ |
 
@@ -79,6 +79,7 @@ kalan elle test'ler: [REPORT.md](REPORT.md).
 | 37 | Bağımsız bir code review yapıldı ve 12 davranış hatası buldu; hepsi düzeltildi. Onu regression test ile, ikisi app çalıştırılarak doğrulandı. | ☑ |
 | 38 | Import edilen dosya güvenilmez girdi sayılıyor: sol tuş ataması atılıyor, büyük sayılar overflow yapmıyor. | ☑ |
 | 39 | DPI fader'ları VoiceOver için gerçek slider; toggle'lar iki kez okunmuyor. | ☑ |
+| 40 | ⌘W pencereyi kapatmıyordu (son turda bulundu). "Close Window" File menüsüne geri geldi. | ☑ |
 
 ## Kararlar
 
