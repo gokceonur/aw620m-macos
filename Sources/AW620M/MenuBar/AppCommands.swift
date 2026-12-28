@@ -37,6 +37,10 @@ private struct FileItems: View {
         Button("Export All Profiles…") { ProfileFiles.exportAll(from: coordinator) }
         Button("Import…") { ProfileFiles.chooseAndImport(into: coordinator) }
             .keyboardShortcut("o")
+        Divider()
+        // `.saveItem` holds the standard item too, so replacing the group took it away.
+        Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+            .keyboardShortcut("w")
     }
 }
 
