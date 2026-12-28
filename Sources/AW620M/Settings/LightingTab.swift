@@ -2,7 +2,7 @@ import AW620MKit
 import SwiftUI
 
 struct LightingTab: View {
-    @Bindable var state: DeviceState
+    let state: DeviceState
     let coordinator: DeviceCoordinator
     @Bindable var selection: EditorSelection
 
@@ -15,28 +15,27 @@ struct LightingTab: View {
 
     /// Changes one property in every selected zone and leaves the rest of each zone alone.
     private func update(_ change: (inout LightingSetting) -> Void) {
-        for zone in selection.zones {
-            var setting = state.draft.lighting[zone] ?? .factoryDefault
-            change(&setting)
-            guard setting != state.draft.lighting[zone] else { continue }
-            state.draft.lighting[zone] = setting
-            coordinator.previewLighting(zone, setting)
+        coordinator.edit { draft in
+            for zone in selection.zones {
+                var setting = draft.lighting[zone] ?? .factoryDefault
+                change(&setting)
+                draft.lighting[zone] = setting
+            }
         }
     }
 
     var body: some View {
         PanelScroll {
-            VStack(alignment: .leading, spacing: 8) {
-                Picker("Zone", selection: $selection.zone) {
-                    Text("All zones").tag(LightingZone?.none)
-                    ForEach(LightingZone.allCases, id: \.self) { zone in
-                        Text(zone.label).tag(LightingZone?.some(zone))
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+            VStack(alignment: .leading, spacing: Space.small) {
+                SegmentBar("Zone", selection: $selection.zone, options: [(nil, "All zones"), (.logo, "Logo"), (.side, "Side"), (.scrollWheel, "Wheel")])
                 if selection.zone == nil, Set(state.draft.lighting.values).count > 1 {
-                    PanelNote("The zones differ. The controls show the logo; a change here goes to all three.")
+                    HStack(alignment: .firstTextBaseline) {
+                        PanelNote("The zones differ. The controls show the logo, and a change goes to all three.")
+                        Spacer(minLength: Space.small)
+                        Button("Match the logo") {
+                            let logo = current; update { $0 = logo }
+                        }.buttonStyle(.text).font(.note)
+                    }
                 }
             }
             PanelSection("Effect") {
@@ -72,6 +71,7 @@ struct LightingTab: View {
                             in: 0...100
                         )
                         .accessibilityLabel("Brightness")
+                        .accessibilityValue("\(current.brightness) percent")
                         Text("\(current.brightness)%")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
@@ -80,25 +80,16 @@ struct LightingTab: View {
                     if current.effect.usesTempo {
                         HStack(spacing: 0) {
                             Text("Speed").frame(width: Self.labelWidth, alignment: .leading)
-                            Picker("Speed", selection: Binding(get: { current.tempo }, set: { value in update { $0.tempo = value } })) {
-                                ForEach(LightingTempo.allCases, id: \.self) { Text($0.label).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                            .labelsHidden()
+                            SegmentBar(
+                                "Speed",
+                                selection: Binding(get: { current.tempo }, set: { value in update { $0.tempo = value } }),
+                                options: LightingTempo.allCases.map { ($0, $0.label) }
+                            )
                         }
                     }
                 }
             }
-            PanelSection("Looks") {
-                LookGrid(current: state.draft.lighting) { look in
-                    for zone in LightingZone.allCases {
-                        guard let setting = look.lighting[zone], setting != state.draft.lighting[zone] else { continue }
-                        state.draft.lighting[zone] = setting
-                        coordinator.previewLighting(zone, setting)
-                    }
-                }
-                PanelNote("The mouse shows every change at once. Apply stores it in the profile; Revert brings the old look back.")
-            }
+            LookSection(state: state, coordinator: coordinator)
         }
     }
 }
@@ -112,7 +103,7 @@ private struct EffectGrid: View {
     private static let order: [LightingEffect] = [.color, .breathing, .pulse, .morphing, .spectrum, .colorWave, .staticDefaultBlue, .off]
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
+        TileGrid(columns: 4) {
             ForEach(Self.order, id: \.self) { effect in
                 ChoiceTile(isSelected: current.effect == effect, action: { select(effect) }) {
                     VStack(spacing: 7) {
@@ -120,7 +111,7 @@ private struct EffectGrid: View {
                             .frame(height: 10)
                             .padding(.horizontal, 12)
                         Text(effect.shortLabel)
-                            .font(.caption)
+                            .font(.subheadline)
                             .lineLimit(1)
                     }
                     .padding(.top, 12)
@@ -154,14 +145,16 @@ private extension LightingEffect {
 private struct LightStrip: View {
     let setting: LightingSetting
     let isAnimating: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 20, paused: !isAnimating || !setting.effect.isAnimated)) { timeline in
+        TimelineView(.animation(minimumInterval: 1 / 20, paused: !isAnimating || reduceMotion || !setting.effect.isAnimated)) { timeline in
             Canvas { context, size in
                 let shape = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2)
                 context.fill(shape, with: .color(.primary.opacity(0.12)))
                 guard setting.effect != .off else { return }
-                let time = timeline.date.timeIntervalSinceReferenceDate
+                // Standing still, every effect shows a moment that tells it apart from the others.
+                let time = reduceMotion ? LightingAnimation.period(of: setting.effect, tempo: setting.tempo) * 0.35 : timeline.date.timeIntervalSinceReferenceDate
                 let colors = stride(from: 0.0, through: 1, by: 0.25).map { position -> Color in
                     let light = LightingAnimation.sample(setting, at: time, position: position)
                     return Color(red: light.red, green: light.green, blue: light.blue).opacity(light.intensity)
@@ -190,11 +183,13 @@ private struct ColorRow: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(Self.swatches, id: \.name) { swatch in
-                Button { onChange(swatch.color) } label: {
+                Button {
+                    onChange(swatch.color)
+                } label: {
                     Circle()
                         .fill(Color(swatch.color))
                         .overlay(Circle().strokeBorder(.primary.opacity(0.15)))
-                        .frame(width: 18, height: 18)
+                        .frame(width: 19, height: 19)
                         .padding(2.5)
                         .overlay(Circle().strokeBorder(.primary, lineWidth: 1.5).opacity(swatch.color == color ? 1 : 0))
                         .contentShape(Circle())
@@ -211,15 +206,18 @@ private struct ColorRow: View {
                 .multilineTextAlignment(.center)
                 .frame(width: 58)
                 .padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 6).fill(.primary.opacity(isHexFocused ? 0.1 : 0.055)))
+                .fieldSurface(isFocused: isHexFocused)
                 .focused($isHexFocused)
                 .onSubmit(commit)
                 .onChange(of: isHexFocused) { _, focused in if !focused { commit() } }
                 .accessibilityLabel("Hex color")
-            ColorPicker("Custom color", selection: Binding(
-                get: { Color(color) },
-                set: { if let rgb = RGB($0), rgb != color { onChange(rgb) } }
-            ), supportsOpacity: false)
+            ColorPicker(
+                "Custom color",
+                selection: Binding(
+                    get: { Color(color) },
+                    set: { if let rgb = RGB($0), rgb != color { onChange(rgb) } }
+                ), supportsOpacity: false
+            )
             .labelsHidden()
         }
         .onAppear { hex = color.hexString }
@@ -236,54 +234,90 @@ private struct ColorRow: View {
     }
 }
 
-/// A ready combination for all three zones.
-struct LightingLook: Identifiable {
-    let name: String
-    let lighting: [LightingZone: LightingSetting]
+/// Ready combinations of light, and the ones that the user saved.
+private struct LookSection: View {
+    let state: DeviceState
+    let coordinator: DeviceCoordinator
+    @State private var renamed: LightingLook?
+    @State private var newName = ""
 
-    var id: String { name }
+    private var saved: [LightingLook] { state.preferences.savedLooks }
 
-    init(_ name: String, logo: LightingSetting, side: LightingSetting, wheel: LightingSetting) {
-        self.name = name
-        lighting = [.logo: logo, .side: side, .scrollWheel: wheel]
-    }
-
-    static let all: [LightingLook] = {
-        func still(_ hex: UInt32, _ brightness: Int = 100) -> LightingSetting {
-            LightingSetting(effect: .color, colors: [RGB(hex: hex)], brightness: brightness)
-        }
-        func morph(_ a: UInt32, _ b: UInt32) -> LightingSetting {
-            LightingSetting(effect: .morphing, colors: [RGB(hex: a), RGB(hex: b)], brightness: 100, tempo: .low)
-        }
-        let wave = LightingSetting(effect: .colorWave, brightness: 100, tempo: .low)
-        return [
-            LightingLook("Ember", logo: morph(0xFF2A00, 0xFF8C00), side: morph(0xFF8C00, 0xFF2A00), wheel: still(0xFF5A00)),
-            LightingLook("Aurora", logo: morph(0x00E08C, 0x00B0F0), side: morph(0x00B0F0, 0x00E08C), wheel: still(0x00E0B4)),
-            LightingLook("Arcade", logo: still(0xFF1E96), side: still(0x00D2FF), wheel: still(0xFF1E96)),
-            LightingLook("Prism", logo: wave, side: wave, wheel: wave),
-            LightingLook("Paper", logo: still(0xFFFFFF, 35), side: still(0xFFFFFF, 20), wheel: still(0xFFFFFF, 20)),
-            LightingLook("Night", logo: still(0xFF1400, 15), side: .off, wheel: .off),
-        ]
-    }()
-}
-
-private struct LookGrid: View {
-    let current: [LightingZone: LightingSetting]
-    let select: (LightingLook) -> Void
+    /// True when the draft shows a light that no tile holds yet.
+    private var canSave: Bool { !(LightingLook.ready + saved).contains { $0.lighting == state.draft.lighting } }
 
     var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-            ForEach(LightingLook.all) { look in
-                ChoiceTile(isSelected: look.lighting == current, action: { select(look) }) {
-                    HStack(spacing: 8) {
-                        ProfileSwatch(lighting: look.lighting, diameter: 13)
-                        Text(look.name).font(.callout)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(height: 34)
+        PanelSection("Looks") {
+            TileGrid(columns: 3) {
+                ForEach(LightingLook.ready, content: tile)
+                ForEach(saved) { look in
+                    tile(look)
+                        .contextMenu {
+                            Button("Rename…") {
+                                newName = look.name; renamed = look
+                            }
+                            Button("Delete", role: .destructive) { delete(look) }
+                        }
+                        .accessibilityAction(named: "Delete") { delete(look) }
+                }
+                SaveLookTile(isEnabled: canSave) {
+                    let look = LightingLook(name: LightingLook.freeName(among: saved), lighting: state.draft.lighting)
+                    coordinator.updatePreferences { $0.savedLooks.append(look) }
                 }
             }
+            PanelNote(
+                saved.isEmpty
+                    ? "The mouse shows every change at once. Apply stores it in the profile."
+                    : "The mouse shows every change at once. Right-click one of your looks to rename or delete it.")
         }
+        .alert("Rename this look", isPresented: Binding(get: { renamed != nil }, set: { if !$0 { renamed = nil } }), presenting: renamed) { look in
+            TextField("Name", text: $newName)
+            Button("Rename") {
+                let name = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return }
+                coordinator.updatePreferences { preferences in
+                    for index in preferences.savedLooks.indices where preferences.savedLooks[index].id == look.id { preferences.savedLooks[index].name = name }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func tile(_ look: LightingLook) -> some View {
+        ChoiceTile(isSelected: look.lighting == state.draft.lighting, action: { coordinator.edit(isWhole: true) { $0.lighting = look.lighting } }) {
+            HStack(spacing: Space.small) {
+                ProfileSwatch(lighting: look.lighting, diameter: 13)
+                Text(look.name).font(.label).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, Space.small)
+            .frame(height: 36)
+        }
+        .help(look.name)
+    }
+
+    private func delete(_ look: LightingLook) {
+        coordinator.updatePreferences { $0.savedLooks.removeAll { $0.id == look.id } }
+    }
+}
+
+private struct SaveLookTile: View {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label("Save look", systemImage: "plus")
+                .font(.label)
+                .foregroundStyle(isEnabled ? .primary : .tertiary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .overlay(RoundedRectangle(cornerRadius: Radius.tile, style: .continuous).strokeBorder(.primary.opacity(isEnabled ? 0.28 : 0.12), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .help(isEnabled ? "Keeps the light of all three zones as a look" : "This light is already one of the looks")
     }
 }

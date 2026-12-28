@@ -14,6 +14,14 @@ enum OverlayMessage: Equatable {
         case .lowBattery: .seconds(6)
         }
     }
+
+    var spokenText: String {
+        switch self {
+        case .dpiStage(let index, let value, _): "Stage \(index + 1), \(value) DPI"
+        case .profile(let name, let detail, _, _): "\(name), \(detail)"
+        case .lowBattery(let percent): "Mouse battery at \(percent) percent"
+        }
+    }
 }
 
 struct OverlayView: View {
@@ -52,10 +60,11 @@ struct OverlayView: View {
         .padding(.trailing, 24)
         .padding(.vertical, 12)
         .frame(minWidth: 180, minHeight: 72)
-        .floatingSurface(cornerRadius: 24)
+        .floatingSurface(cornerRadius: Radius.dock + 2)
         .environment(\.colorScheme, .dark)
         .padding(24)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(message.spokenText)
     }
 }
 
@@ -72,6 +81,6 @@ private struct StageTicks: View {
                     .frame(width: 6, height: 14 + CGFloat(index) * 6)
             }
         }
-        .animation(.snappy(duration: 0.2), value: activeIndex)
+        .motion(Motion.standard, value: activeIndex)
     }
 }

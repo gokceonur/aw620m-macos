@@ -77,7 +77,8 @@ enum ProbeCommands {
         case .status(let s):
             return "status: battery \(s.batteryPercent)% linked=\(s.isMouseLinked) charging=\(s.isCharging) quick=\(s.isQuickCharging) critical=\(s.isBatteryCritical) endurance=\(s.isEnduranceMode)"
         case .deviceInformation(let d):
-            return "device info: fw \(d.firmwareVersion) mouse-rf \(d.rfMouseFirmwareVersion) dongle-rf \(d.rfDongleFirmwareVersion) profile \(d.currentProfile) rate \(d.pollingRate?.label ?? "?\(d.rawReportRate)") dpi \(d.dpi.values) active \(d.dpi.activeIndex) lod \(d.liftOffDistance) endurance=\(d.isEnduranceMode) motion=\(d.isMotionDetection)"
+            return
+                "device info: fw \(d.firmwareVersion) mouse-rf \(d.rfMouseFirmwareVersion) dongle-rf \(d.rfDongleFirmwareVersion) profile \(d.currentProfile) rate \(d.pollingRate?.label ?? "?\(d.rawReportRate)") dpi \(d.dpi.values) active \(d.dpi.activeIndex) lod \(d.liftOffDistance) endurance=\(d.isEnduranceMode) motion=\(d.isMotionDetection)"
         case .buttonMap(let m):
             return "button map: " + m.functionCodes.prefix(10).map(String.init).joined(separator: " ")
         case .buttonEvent(let e):
@@ -106,10 +107,12 @@ enum ProbeCommands {
         print("VID:PID    usagePage usage  in  out  product")
         for iface in interfaces {
             let pairs = iface.usagePairs.map { String(format: "%04x/%d", $0.page, $0.usage) }.joined(separator: ",")
-            print(String(format: "%04x:%04x  %04x      %-5d  %-3d %-4d %@  [pairs %@]",
-                         iface.info.vendorID, iface.info.productID, iface.primaryUsagePage, iface.primaryUsage,
-                         iface.info.maxInputReportSize ?? 0, iface.info.maxOutputReportSize ?? 0,
-                         iface.info.product ?? "?", pairs))
+            print(
+                String(
+                    format: "%04x:%04x  %04x      %-5d  %-3d %-4d %@  [pairs %@]",
+                    iface.info.vendorID, iface.info.productID, iface.primaryUsagePage, iface.primaryUsage,
+                    iface.info.maxInputReportSize ?? 0, iface.info.maxOutputReportSize ?? 0,
+                    iface.info.product ?? "?", pairs))
         }
         let config = interfaces.filter { $0.primaryUsagePage == DeviceMatching.vendorUsagePage }
         print("\nconfiguration interface: \(config.isEmpty ? "NOT FOUND" : "found (\(config.count))")")
@@ -176,8 +179,9 @@ enum ProbeCommands {
     // MARK: listen / record
 
     static func listen(_ options: ProbeOptions, jsonl: Bool) async throws {
-        let recorder = Recorder(jsonPath: jsonl ? (options.positional.first ?? options.recordPath) : options.recordPath,
-                                hexPath: jsonl ? nil : options.outPath)
+        let recorder = Recorder(
+            jsonPath: jsonl ? (options.positional.first ?? options.recordPath) : options.recordPath,
+            hexPath: jsonl ? nil : options.outPath)
         defer { recorder.close() }
         let (device, logger) = try await openDevice(recorder: recorder)
         print("listening for \(options.seconds) s… (press the DPI button, move the mouse, switch it off/on)")

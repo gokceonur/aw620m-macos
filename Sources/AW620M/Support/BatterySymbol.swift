@@ -14,6 +14,9 @@ enum BatterySymbol {
         }
     }
 
+    /// Time to charge: the level of the first warning.
+    static func isLow(percent: Int, charging: Bool) -> Bool { percent <= 20 && !charging }
+
     /// Mouse linked: filled mouse glyph, shown next to the battery percentage.
     static let linked = "computermouse.fill"
     /// Dongle present, mouse off or asleep: outlined mouse glyph.

@@ -1,12 +1,14 @@
 import Foundation
 import Testing
+
 @testable import AW620MKit
 
 @Suite struct MouseDeviceTests {
     static func statusRule(battery: Int = 60, linked: Bool = true, delay: Duration = .zero, dropFirst: Int = 0) -> FakeTransport.Rule {
-        FakeTransport.Rule("status", matches: { $0[0] == 0xC0 && $0[1] == 0x0A },
-                           replies: { _ in [linked ? FakeTransport.statusReport(battery: battery) : FakeTransport.statusNotLinkedReport()] },
-                           delay: delay, dropFirst: dropFirst)
+        FakeTransport.Rule(
+            "status", matches: { $0[0] == 0xC0 && $0[1] == 0x0A },
+            replies: { _ in [linked ? FakeTransport.statusReport(battery: battery) : FakeTransport.statusNotLinkedReport()] },
+            delay: delay, dropFirst: dropFirst)
     }
 
     static func linkRule(linked: Bool = true) -> FakeTransport.Rule {
@@ -14,13 +16,15 @@ import Testing
     }
 
     static func ackRule(_ family: UInt8 = 0x40, failed: Bool = false, code: UInt8 = 0) -> FakeTransport.Rule {
-        FakeTransport.Rule("ack", matches: { $0[0] == family }, replies: { packet in
-            var reply = [UInt8](repeating: 0, count: 64)
-            reply[0] = packet[0]
-            reply[1] = packet[1]
-            if failed { reply[5] = 0xFA; reply[6] = code }
-            return [reply]
-        })
+        FakeTransport.Rule(
+            "ack", matches: { $0[0] == family },
+            replies: { packet in
+                var reply = [UInt8](repeating: 0, count: 64)
+                reply[0] = packet[0]
+                reply[1] = packet[1]
+                if failed { reply[5] = 0xFA; reply[6] = code }
+                return [reply]
+            })
     }
 
     /// Collects the first `count` events, or times out.
@@ -223,6 +227,33 @@ import Testing
         await device.stop()
     }
 
+    /// The app shows a button without an entry as "unknown", so the result must name all of them.
+    @Test func activationReportsEveryButton() async throws {
+        let transport = FakeTransport.demo()
+        let device = MouseDevice(transport: transport, policy: RetryPolicy(maxAttempts: 2, backoff: [.milliseconds(5)], replyTimeout: .seconds(2), statusRefreshInterval: nil, requestStatusOnAttach: false))
+        try await device.start()
+        try await device.waitForAttach(timeout: .seconds(1))
+        var profile = MouseProfile.factoryDefault(slot: 2)
+        profile.isSynced = true
+        profile.settings.buttons = [.side1: .sniper]
+        let activation = try await device.activateProfile(profile)
+        #expect(activation.settings.buttons[.side1] == .sniper)
+        #expect(Set(activation.settings.buttons.keys) == Set(ButtonAction.physicalButtons))
+        await device.stop()
+    }
+
+    @Test func applyNeverWritesTheLeftButton() async throws {
+        let transport = FakeTransport.demo()
+        let device = MouseDevice(transport: transport, policy: .test)
+        try await device.start()
+        try await device.waitForAttach(timeout: .seconds(1))
+        var target = MouseSettings()
+        target.buttons = [.left: .disabled]
+        try await device.apply(MouseSettings.diff(from: MouseSettings(), to: target), profileIndex: 0)
+        #expect(await transport.writes.allSatisfy { !($0[0] == 0x40 && $0[1] == ProtocolConstants.Sub.button) })
+        await device.stop()
+    }
+
     @Test func openFailurePublishesEvent() async throws {
         let transport = FakeTransport(rules: [], attachOnStart: nil)
         let device = MouseDevice(transport: transport, policy: .test)
@@ -303,19 +334,23 @@ import Testing
         profile.settings.dpi = DPIStages(values: [400, 500, 600, 700, 800], activeIndex: 3)
         profile.settings.buttons[.side2] = .keyboard(KeyboardKey(usage: 0x68))
         let activation = try await device.activateProfile(profile)
-        #expect(activation.settings == profile.settings)
+        #expect(activation.settings.dpi == profile.settings.dpi)
+        #expect(activation.settings.lighting == profile.settings.lighting)
+        #expect(activation.settings.buttons[.side2] == .keyboard(KeyboardKey(usage: 0x68)))
+        #expect(activation.settings.buttons[.side1] == .factoryDefault)
         #expect(activation.written.dpi == profile.settings.dpi)
         #expect(activation.information.dpi == profile.settings.dpi)
         let subs = await transport.writes.map { [$0[0], $0[1]] }
         // select, two reads, DPI + save, macro row of slot 19 + button + save, three zones, info read.
         let macroSub = ProtocolConstants.Sub.macroSlotBase + ButtonAction.macroSlot(profile: 3, button: .side2) - 1
-        #expect(subs == [
-            [0x40, 0x03], [0xC0, 0x00], [0xC0, 0x02],
-            [0x40, 0x06], [0x40, 0x60],
-            [0x40, macroSub], [0x40, 0x1A], [0x40, 0x60],
-            [0x40, 0x11], [0x40, 0x12], [0x40, 0x13],
-            [0xC0, 0x00],
-        ])
+        #expect(
+            subs == [
+                [0x40, 0x03], [0xC0, 0x00], [0xC0, 0x02],
+                [0x40, 0x06], [0x40, 0x60],
+                [0x40, macroSub], [0x40, 0x1A], [0x40, 0x60],
+                [0x40, 0x11], [0x40, 0x12], [0x40, 0x13],
+                [0xC0, 0x00],
+            ])
         // A second activation finds the mouse in sync: only the select, the reads and the lighting.
         await transport.clearWrites()
         let again = try await device.activateProfile(profile)

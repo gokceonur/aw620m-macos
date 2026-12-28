@@ -75,14 +75,18 @@ final class HIDQueueContext: @unchecked Sendable {
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         IOHIDManagerSetDeviceMatchingMultiple(manager, matching as CFArray)
         let context = Unmanaged.passUnretained(self).toOpaque()
-        IOHIDManagerRegisterDeviceMatchingCallback(manager, { context, _, _, device in
-            guard let context else { return }
-            Unmanaged<HIDQueueContext>.fromOpaque(context).takeUnretainedValue().deviceMatched(device)
-        }, context)
-        IOHIDManagerRegisterDeviceRemovalCallback(manager, { context, _, _, device in
-            guard let context else { return }
-            Unmanaged<HIDQueueContext>.fromOpaque(context).takeUnretainedValue().deviceRemoved(device)
-        }, context)
+        IOHIDManagerRegisterDeviceMatchingCallback(
+            manager,
+            { context, _, _, device in
+                guard let context else { return }
+                Unmanaged<HIDQueueContext>.fromOpaque(context).takeUnretainedValue().deviceMatched(device)
+            }, context)
+        IOHIDManagerRegisterDeviceRemovalCallback(
+            manager,
+            { context, _, _, device in
+                guard let context else { return }
+                Unmanaged<HIDQueueContext>.fromOpaque(context).takeUnretainedValue().deviceRemoved(device)
+            }, context)
         IOHIDManagerScheduleWithRunLoop(manager, current, CFRunLoopMode.defaultMode.rawValue)
         self.manager = manager
         // Devices that are already plugged in: handle them now; the matching callback dedups by ID.
@@ -171,12 +175,14 @@ final class HIDQueueContext: @unchecked Sendable {
         if result == kIOReturnSuccess {
             entry.isOpen = true
             let context = Unmanaged.passUnretained(self).toOpaque()
-            IOHIDDeviceRegisterInputReportCallback(device, buffer, reportSize, { context, result, sender, _, _, report, length in
-                guard let context, result == kIOReturnSuccess, let sender else { return }
-                let device = Unmanaged<IOHIDDevice>.fromOpaque(sender).takeUnretainedValue()
-                Unmanaged<HIDQueueContext>.fromOpaque(context).takeUnretainedValue()
-                    .inputReport(from: device, report: report, length: length)
-            }, context)
+            IOHIDDeviceRegisterInputReportCallback(
+                device, buffer, reportSize,
+                { context, result, sender, _, _, report, length in
+                    guard let context, result == kIOReturnSuccess, let sender else { return }
+                    let device = Unmanaged<IOHIDDevice>.fromOpaque(sender).takeUnretainedValue()
+                    Unmanaged<HIDQueueContext>.fromOpaque(context).takeUnretainedValue()
+                        .inputReport(from: device, report: report, length: length)
+                }, context)
             IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
             entries[id] = entry
             promoteActiveIfNeeded()

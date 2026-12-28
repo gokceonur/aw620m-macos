@@ -38,16 +38,11 @@ public extension MouseDevice {
         return map
     }
 
-    /// Reads everything the device can report: DPI, polling rate, buttons. Lighting cannot be read
-    /// back (§8), so `lighting` stays empty.
-    func readSettings(information: DeviceInformation? = nil) async throws -> MouseSettings {
-        try await readSnapshot(information: information).settings
-    }
-
-    /// `readSettings` plus the function codes that only the stored settings can explain.
-    func readSnapshot(information: DeviceInformation? = nil) async throws -> DeviceSnapshot {
-        let info: DeviceInformation
-        if let information { info = information } else { info = try await readDeviceInformation() }
+    /// Reads everything the device can report: DPI, polling rate, buttons, and the function codes
+    /// that only the stored settings can explain. Lighting cannot be read back (§8), so `lighting`
+    /// stays empty.
+    func readSnapshot() async throws -> DeviceSnapshot {
+        let info = try await readDeviceInformation()
         // While the mouse sleeps the dongle answers `c0 00` itself, with every DPI stage at 0.
         guard info.isMousePresent else { throw DeviceError.mouseAsleep }
         let map = try await readButtonMap()
@@ -113,7 +108,9 @@ public extension MouseDevice {
             }
             try await run(.saveLighting)
         }
-        for (button, action) in diff.buttons.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+        // Never the left button (§9), whatever the settings say.
+        let buttons = diff.buttons.filter { ButtonID.assignable.contains($0.key) }
+        for (button, action) in buttons.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
             for command in action.commands(for: button, profile: profileIndex) {
                 try await run(command)
             }
@@ -135,7 +132,8 @@ public extension MouseDevice {
     func activateProfile(_ profile: MouseProfile) async throws -> ProfileActivation {
         try await selectProfile(profile.slot)
         let snapshot = try await readSnapshot()
-        let target = profile.isSynced
+        let target =
+            profile.isSynced
             ? profile.settings
             : profile.settings.adoptingDeviceValues(
                 of: snapshot.merged(with: profile.settings, lightingIsOnMouse: false),
@@ -149,6 +147,8 @@ public extension MouseDevice {
         let information = diff.touchesProfileSettings ? try await readDeviceInformation() : snapshot.information
         var settings = target
         settings.profileIndex = profile.slot
+        // A button that the profile says nothing about does what the mouse reports for it.
+        settings.buttons.merge(current.buttons) { stored, _ in stored }
         return ProfileActivation(information: information, settings: settings, written: diff)
     }
 

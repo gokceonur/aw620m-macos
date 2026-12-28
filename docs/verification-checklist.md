@@ -63,8 +63,14 @@ close any other AW620M tool (a node-hid daemon holds the interface exclusively).
       colors; the check mark moves; the DPI row shows the profile's stages.
 - [ ] Settings: give two profiles different DPI stages, colors and a key on the forward button; Apply
       each; switch back and forth from the popover; pointer speed, colors and the key follow.
-- [ ] Settings: edit something, click another profile without Apply → the dialog offers
-      "Apply and switch", "Discard changes", "Cancel".
+- [ ] Settings: edit something, click another profile without Apply. The mouse switches at once, a dot
+      stays on the first profile. Go back: the edit is there, and the mouse shows its light.
+- [ ] Settings: change a color, press ⌘Z. The mouse goes back to the old color. ⇧⌘Z brings the new one.
+- [ ] General: turn on the shortcuts, press ⌃⌥2 in another app. The mouse switches and the note shows.
+      Let the mouse sleep, press ⌃⌥3, move the mouse: the profile arrives.
+- [ ] `open aw620m://profile/next` switches the mouse. `open aw620m://dpi/1` changes the pointer speed.
+- [ ] Export all profiles, quit, move `settings.json` away, start, import the file, Apply. Colors, keys
+      and names are back.
 - [ ] Assign "Next profile" to a button, press it: the mouse switches at once. Does the popover follow
       at once (then the mouse pushes `c0 07` for function 65) or only within 30 s? Record with
       `hidprobe record` while pressing.
@@ -91,6 +97,7 @@ close any other AW620M tool (a node-hid daemon holds the interface exclusively).
 - [ ] Apply a DPI change in the app: no note shows up for it.
 - [ ] Apps tab: give an app a profile and switch to it with ⌘Tab. The mouse changes after about a
       second and changes back in the next app. ⌘Tab quickly through it: nothing changes.
+- [ ] Put the Mac to sleep and wake it. Battery and profile are right within a few seconds.
 - [ ] Mouse tab: after a day of use, the chart has data and the estimate is plausible.
 - [ ] Buttons tab: press the side buttons and the wheel. The drawing selects them.
 - [ ] The color of the shell in the drawing matches the mouse (`c0 00` `[33]`, `docs/protocol.md` §5).

@@ -78,6 +78,30 @@ import Testing
         #expect(charging.timeRemaining() == nil)
     }
 
+    @Test func dailyUseAndLastCharge() throws {
+        let day: TimeInterval = 24 * 3600
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let history = BatteryHistory(samples: [
+            BatterySample(date: start, percent: 30, isCharging: false),
+            BatterySample(date: start + day, percent: 60, isCharging: true),
+            BatterySample(date: start + 2 * day, percent: 100, isCharging: false),
+            BatterySample(date: start + 4 * day, percent: 90, isCharging: false),
+        ])
+        #expect(history.dailyUse() == 5)
+        #expect(history.timeRemaining() == 18 * day)
+        #expect(history.lastCharge == start + day)
+    }
+
+    @Test func aChargeNobodySawCountsToo() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let history = BatteryHistory(samples: [
+            BatterySample(date: start, percent: 30, isCharging: false),
+            BatterySample(date: start + 3600, percent: 95, isCharging: false),
+        ])
+        #expect(history.lastCharge == start + 3600)
+        #expect(BatteryHistory(samples: [history.samples[0]]).lastCharge == nil)
+    }
+
     @Test func descriptions() {
         #expect(BatteryHistory.describe(timeRemaining: 1200) == "Less than an hour left")
         #expect(BatteryHistory.describe(timeRemaining: 3600) == "About 1 hour left")

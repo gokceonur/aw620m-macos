@@ -128,6 +128,17 @@ public struct LightingSetting: Sendable, Hashable, Codable {
         self.tempo = tempo
     }
 
+    /// Goes through the initializer above, so that a file cannot bring in an invalid brightness.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            effect: try container.decode(LightingEffect.self, forKey: .effect),
+            colors: try container.decodeIfPresent([RGB].self, forKey: .colors) ?? [],
+            brightness: try container.decodeIfPresent(Int.self, forKey: .brightness) ?? ProtocolConstants.brightnessMaximum,
+            tempo: try container.decodeIfPresent(LightingTempo.self, forKey: .tempo) ?? .medium
+        )
+    }
+
     public static let off = LightingSetting(effect: .off, brightness: 0)
     public static let factoryDefault = LightingSetting(effect: .color, colors: [.alienwareBlue], brightness: 100)
 }

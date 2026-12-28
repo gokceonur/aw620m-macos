@@ -71,7 +71,9 @@ public struct MouseSettings: Sendable, Hashable, Codable {
         if dpi.activeIndex != base.dpi.activeIndex { result.dpi.activeIndex = dpi.activeIndex }
         if pollingRate != base.pollingRate { result.pollingRate = pollingRate }
         for (zone, setting) in lighting where setting != base.lighting[zone] { result.lighting[zone] = setting }
-        for (button, action) in buttons where action != base.buttons[button] { result.buttons[button] = action }
+        for button in Set(buttons.keys).union(base.buttons.keys) where buttons[button] != base.buttons[button] {
+            result.buttons[button] = buttons[button]
+        }
         return result
     }
 

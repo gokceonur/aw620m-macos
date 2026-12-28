@@ -7,8 +7,9 @@ package with three products: the `AW620MKit` library, the `AW620M` menu bar app 
 ## Layers
 
 ```
-App (SwiftUI, @MainActor)         DeviceState  ←  DeviceCoordinator  →  MouseDevice
-                                   (observable)     (intents, sync)      (actor)
+App (SwiftUI, @MainActor)          DeviceState  ←  DeviceCoordinator  →  MouseDevice
+                                   (observable)     (edits, profiles)    (actor)
+                                   DataFolder (files) · LightingPreviewer · DesignSystem
 Kit / Device                       MouseDevice: one packet in flight, reply matching,
                                    retries, hot-plug, status timer
 Kit / Protocol                     Packet · Command (byte layouts) · ProtocolConstants ·
@@ -16,13 +17,18 @@ Kit / Protocol                     Packet · Command (byte layouts) · ProtocolC
 Kit / Transport                    HIDTransport protocol · IOKitHIDTransport (HIDQueueContext) ·
                                    FakeTransport (tests, --demo) · HIDEnumerator
 Kit / Model, Persistence           DPIStages, PollingRate, LightingSetting, ButtonAction,
-                                   MouseSettings (+Diff, rebased) · ProfileAutomation ·
-                                   BatteryHistory · LightingAnimation · SettingsStore, JSONFile
+                                   MouseSettings (+Diff, rebased) · EditHistory, HeldEdits ·
+                                   ProfileAutomation · BatteryHistory · LightingAnimation,
+                                   LightingLook · SettingsStore, JSONFile, ProfileDocument
 ```
 
 Byte-level knowledge lives only in `Command.steps(productID:)` and `ProtocolConstants`; every
 constant cites a section of `docs/protocol.md`. If hardware verification changes a layout, those
 two files and the parsers change, nothing else.
+
+`DeviceCoordinator` has three files: the connection and reading, `+Editing` (the draft, undo, Apply)
+and `+Profiles` (switching, app rules, files). Views only read `DeviceState`. Every change goes through
+the coordinator.
 
 ## Transport
 
@@ -73,6 +79,53 @@ draft stays. When it is back, `loadFromDevice` reads it and `MouseSettings.rebas
 three ways: edited values stay edited, untouched values follow the mouse. Light that was edited during
 that time is written then (`showDraftLighting`), because the mouse still shows the old one.
 
+## Edits
+
+Every change of the user goes through `DeviceCoordinator.edit`. It records a step for undo, replaces the
+draft, shows changed light on the mouse, and saves the edits a second later.
+
+- **Undo.** `EditHistory` keeps the settings before and after each step. Undo takes back only the fields
+  that the step changed, so a value that the mouse changed in the meantime survives. Changes of the same
+  field within 0.7 s are one step, because a slider sends many values. Revert and an imported file are
+  one step each, so both can be undone. The history belongs to the active profile and ends with a switch.
+- **Edits that wait.** A switch does not drop edits. `holdEdits` puts them into `heldEdits` under their
+  slot, and `restoreEdits` brings them back when that profile is active again. A dot marks such a
+  profile. This is why no dialog asks about them, and why a button on the mouse or an app rule may switch
+  at any time.
+- **Restart.** `edits.json` holds the edits of all profiles. It exists only while there are some.
+
+## Files
+
+All files are in `~/Library/Application Support/AW620M` (`DataFolder`).
+
+| File | Content | When it cannot be read |
+|---|---|---|
+| `settings.json` | the five profiles | renamed to `settings (unreadable <date>).json`, the user is told |
+| `preferences.json` | app rules, saved looks and other choices about the app | renamed in the same way |
+| `edits.json` | edits that were not applied | ignored |
+| `battery.json` | the battery history | ignored |
+
+A file is never overwritten when it could not be read. The light and the keys in it exist nowhere else.
+
+`ProfileDocument` is the format of an exported `.aw620m` file. Such a file is untrusted input: the models
+correct values out of range while they decode, and an assignment of the left button is dropped.
+`MouseDevice.apply` never writes the left button either.
+
+## Overlapping operations
+
+The coordinator runs on the main actor, but every `await` lets something else run. These rules keep the
+app and the mouse together:
+
+- An operation of several packets sets a flag (`isLoadingSettings`, `isApplying`, `isResetting`,
+  `switchingToSlot`). Others look at `isBusy` and wait or do nothing.
+- A switch or a write that has started is never cancelled. Only waiting is: the delay of an app rule and
+  the 100 ms before a light preview (`LightingPreviewer`).
+- `pendingSlot` holds the last profile that was asked for. `selectPendingProfile` runs after every
+  operation and goes on until none is left.
+- No light preview goes out during a switch, because it could land in the other slot.
+- After an Apply that failed halfway (`isMouseIncomplete`), the mouse is read again, but its values do not
+  replace the stored profile. Apply then writes the difference.
+
 ## Settings window
 
 The window has two halves that share an `EditorSelection` (tab, light zone, button):
@@ -85,10 +138,24 @@ The window has two halves that share an `EditorSelection` (tab, light zone, butt
 - The panel on the right holds the controls of one tab and, while there is something to apply, the
   Apply bar.
 
-The app has no color of its own. Its accent is the light of the active profile, moved toward white or
-black until it has a contrast of 3:1 with the background (`RGB.readable(on:)`).
+`ConnectionNotice` says why the mouse cannot be used and what helps. There is one per connection state.
+The stage and the popover show the same one.
 
-The light stands still while the window is covered or closed (`windowDidChangeOcclusionState`).
+`DesignSystem/` holds the tokens (`Space`, `Radius`, `Motion`, fonts) and the controls. A view does not
+draw its own control surface; it uses `ControlSurface`, so that hover, selection and "Increase contrast"
+look the same everywhere. `motion(_:value:)` replaces `animation(_:value:)` and stands still with "Reduce
+motion".
+
+While the window is open, the app has a Dock icon and a menu bar (`setActivationPolicy(.regular)`), so
+that ⌘Tab finds it. The shortcuts of the menus exist once more in the window (`WindowShortcuts`), because
+SwiftUI updates menu items only when a menu opens.
+
+The app has no color of its own. Its accent is the light of the active profile, moved toward white or
+black until it has a contrast of 4.5:1 with the background (`RGB.readable(on:)`), because it also carries
+small text.
+
+The light stands still while the window is covered or closed (`onWindowVisibility`). A covered window
+uses about 0.1 % of a CPU core, a visible one with moving light 5 to 9 %.
 `LightingAnimation` computes the effects. Names, colors and the three speeds come from the protocol;
 the curves and the periods are guesses.
 
@@ -104,15 +171,22 @@ value that decides the slot, so every sequence is covered by tests:
 - A profile that the user picks, in the app or with a mouse button, wins and becomes the one to come
   back to.
 
-`DeviceCoordinator.carryOutAutomation` does the switch. A profile that cannot be selected now stays in
-`pendingAutomationSlot`: the mouse sleeps, another operation runs, or the user has edits that are not
-applied. It tries again after the next read, Apply, Revert or status report.
+`DeviceCoordinator.selectPendingProfile` does the switch. A profile that cannot be selected now stays in
+`pendingSlot`: the mouse sleeps, or another operation runs. It tries again after the next read, Apply or
+status report. Global shortcuts and links use the same way, so a profile asked for while the mouse sleeps
+arrives when it wakes up.
 
 An app must stay in front for 700 ms, so that ⌘Tab through several apps writes nothing. Each switch
 sends one select, two reads and three light zones. Zone writes persist (see "Sync policy"), so they
 may touch flash memory. This is the reason for the delay.
 
-Rules and other choices about the app are in `preferences.json`, next to `settings.json`.
+## From other programs
+
+- `GlobalShortcuts` registers ⌃⌥1 … ⌃⌥5 with the Carbon hot key API. It needs no permission, because the
+  app learns only about these five keys. The registration is exclusive, so macOS reports a conflict. It is
+  off by default, because no other app gets the keys then.
+- `RemoteCommand` reads `aw620m://` links. Any program and any web page can open one, so there is no link
+  that changes or deletes a setting.
 
 ## Battery
 
@@ -135,8 +209,8 @@ lighting, buttons) and two flags. `SettingsStore` writes the library to `setting
 (schema 2; a schema 1 file, which held one `MouseSettings`, becomes the profile of its slot).
 
 - The draft in the settings window always edits the active profile. Selecting a profile, in the
-  popover or in the settings window, also switches the mouse. The settings window asks first when
-  the draft has edits that were not applied; the popover drops them.
+  popover or in the settings window, also switches the mouse. Edits that were not applied wait (see
+  "Edits").
 - `MouseDevice.activateProfile` does the switch: select the slot, read `c0 00` and `c0 02`, write
   and save what differs from the stored profile, then write the three lighting zones without the
   save packet. It is not known whether the firmware keeps separate data per slot. The sequence gives
@@ -174,7 +248,7 @@ Most actions are one function code of the mouse (`ButtonAction.commands`). Three
   profile, which writes its lighting.
 - "Previous profile" does not exist in the firmware. `ButtonAction.isHandledByApp` marks such
   actions: the button is written as disabled, the mouse reports each press with `c0 07`, and
-  `DeviceCoordinator.handlePress` carries the action out. Presses are counted and carried out one
+  `DeviceCoordinator.carryOutAction` carries the action out. Presses are counted and carried out one
   profile switch at a time. The target is counted from the slot the mouse reports, not from the
   library, because the mouse can be ahead of the app. It works only while the app runs.
   `DeviceSnapshot.merged` reads "disabled" on the mouse as the stored app-side action.
@@ -182,10 +256,22 @@ Most actions are one function code of the mouse (`ButtonAction.commands`). Three
 The popover shows the mouse, the battery and the profiles. The active DPI stage is changed in the DPI tab or with the
 DPI buttons of the mouse.
 
+## Errors and logs
+
+`Problem` turns an error into a title (what did not happen) and advice (what helps). The technical text
+goes to the log, subsystem `com.gokce.aw620m`. A read in the background that fails because the mouse is
+away is no problem: the connection state says so already. "Copy diagnostics" in the General tab collects
+versions, states and the last log messages, without the serial number and without names.
+
+## Quitting
+
+`applicationWillTerminate` saves the edits and nothing else. It must not wait for the coordinator: that
+needs the main thread, which is busy quitting. macOS closes the dongle with the process.
+
 ## Permissions
 
 Opening the interface needs Input Monitoring. `DeviceCoordinator.start` checks
-`IOHIDCheckAccess`; a `denied` result shows `PermissionExplanationView` and polls every 2 s
+`IOHIDCheckAccess`; a `denied` result shows a `ConnectionNotice` and polls every 2 s
 until granted, then reconnects. `scripts/bundle.sh` signs with an Apple Development identity when
 one exists so the grant survives rebuilds (TCC keys on bundle ID + certificate). `--demo` or
 `AW620M_DEMO=1` swaps in `FakeTransport` and never touches IOKit.
@@ -199,19 +285,21 @@ gate, rejected echo, apply order, profile activation against the demo mouse), th
 the key code table. Hardware checks are manual: `docs/verification-checklist.md`.
 
 `Tests/AW620MTests` runs the real `DeviceCoordinator` against the demo mouse: edits while the mouse
-sleeps or during Apply, profiles by app, the overlay and the battery warning.
+sleeps, during Apply, across a switch and a restart; undo; files; profiles by app; links; the overlay
+and the battery warning.
+
+`scripts/check.sh` runs the style check (`swift-format`, part of the toolchain), the build and the tests.
 
 The app has no UI tests. Scripts can look at the demo instead. `DemoScript` lists the options that make
-it act on its own (`--select-profile 3`, `--press-dpi 4`, `--sleep`, …). Three more help with pictures:
+it act on its own (`--select-profile 3`, `--press-dpi 4`, `--sleep`, `--fail permission`, …).
 
 - `--no-activate` opens the settings window without taking the keyboard focus.
 - `AW620M_DEMO_STORE=<dir>` reads and writes the demo's files there, for prepared profiles.
-- `AW620M_SNAPSHOT_DIR=<dir>` and `kill -USR2 <pid>` write `settings.png` and `popover.png`
-  (`DebugSnapshot`); this needs no Screen Recording permission.
+- `--pictures <dir>` takes a picture of every tab and of the popover, and quits. It uses
+  `screencapture`, so the terminal needs the Screen Recording permission.
 
 `FakeTransport.demo()` keeps DPI, polling rate and buttons per profile, so switching profiles behaves
-like a mouse with separate slots. `--type-dpi 1850` types that text into the first DPI field, one
-character at a time; `--then-return` or `--then-tab` commits it afterwards.
+like a mouse with separate slots.
 
 The DPI field (`DPIField`) holds the typed characters as text and never rewrites them while it has
 the focus. The draft follows the text at once as the nearest valid value

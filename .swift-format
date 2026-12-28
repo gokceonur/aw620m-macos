@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "lineLength": 220,
+  "indentation": { "spaces": 4 },
+  "maximumBlankLines": 1,
+  "spacesBeforeEndOfLineComments": 1,
+  "respectsExistingLineBreaks": true,
+  "lineBreakBeforeEachArgument": false,
+  "indentConditionalCompilationBlocks": true,
+  "rules": {
+    "NeverForceUnwrap": false,
+    "NeverUseForceTry": false,
+    "OneCasePerLine": false,
+    "UseTripleSlashForDocumentationComments": true,
+    "AllPublicDeclarationsHaveDocumentation": false,
+    "OneVariableDeclarationPerLine": false,
+    "NoBlockComments": true,
+    "OrderedImports": true
+  }
+}

@@ -2,7 +2,7 @@ import AW620MKit
 import Foundation
 import Observation
 
-/// Everything the UI shows. Owned by the main actor; written only by `DeviceCoordinator`.
+/// Everything the UI shows. Views only read it; every change goes through `DeviceCoordinator`.
 @MainActor @Observable
 final class DeviceState {
     enum Connection: Equatable {
@@ -17,110 +17,164 @@ final class DeviceState {
         case permissionDenied
         /// Another process (for example a node-hid daemon) holds the interface exclusively.
         case busyElsewhere
-        case error(String)
+        /// The interface could not be opened for another reason; the log has the code.
+        case error
     }
+
+    // MARK: Mouse
 
     var connection: Connection = .noDongle
     var batteryPercent: Int?
     var isCharging = false
-    var lastStatusDate: Date?
     var deviceInfo: DeviceInfo?
-    var permission: InputMonitoringPermission.Status = .unknown
-    var isDemo = false
-    var lastError: String?
-    /// A button that the mouse reports as held down, to light it up in the drawing.
-    var pressedButton: ButtonID?
-
-    // MARK: Settings
-
-    /// The five profiles with their names and settings, as stored in `settings.json`.
-    var library: ProfileLibrary = .factoryDefault
-    /// The slot a profile switch is moving to, while the packets are on their way.
-    var switchingToSlot: Int?
     /// Firmware versions, active profile and the rest of the `c0 00` block.
     var deviceInformation: DeviceInformation?
     /// What the mouse holds, as far as it can be read (lighting comes from the settings file).
     var deviceSettings: MouseSettings?
-    /// What the user is editing. Written to the mouse on Apply, except write-through actions.
-    var draft: MouseSettings = .factoryDefault
-    var isApplying = false
-    var isLoadingSettings = false
+    /// A button that the mouse reports as held down, to light it up in the drawing.
+    var pressedButton: ButtonID?
+    var permission: InputMonitoringPermission.Status = .unknown
     var lastSyncDate: Date?
-    var launchAtLogin = false
-    var launchAtLoginError: String?
+    var batteryHistory = BatteryHistory()
+
+    // MARK: Profiles
+
+    /// The five profiles with their names and settings, as stored in `settings.json`.
+    var library: ProfileLibrary = .factoryDefault
+    /// What the user is editing: the active profile plus the changes that were not applied.
+    var draft: MouseSettings = .factoryDefault
+    var history = EditHistory()
+    /// Edits of the other profiles. They come back when their profile is active again.
+    var heldEdits: [Int: HeldEdits] = [:]
+    /// Which rule holds the mouse right now, and the profile to come back to.
+    var automation = ProfileAutomation()
+    /// A profile that was asked for but could not be selected yet, because the mouse is away or
+    /// another operation runs.
+    var pendingSlot: Int?
+
+    // MARK: Activity
+
+    var isLoadingSettings = false
+    var isApplying = false
+    /// The slot a profile switch is moving to, while the packets are on their way.
+    var switchingToSlot: Int?
+    /// Counts successful applies, so that a view can confirm each one.
+    var appliedCount = 0
+    /// True while the mouse erases itself. Nothing else may talk to it.
+    var isResetting = false
+    /// True after an Apply that failed halfway: the mouse holds a part of it. Until the next complete
+    /// write, the stored profile is right and the mouse is not.
+    var isMouseIncomplete = false
+    var problem: Problem?
+    /// A file that could not be read when the app started. It is about data of the user, so it waits
+    /// until they dismiss it, whatever else goes wrong or right.
+    var fileProblem: Problem?
 
     // MARK: App
 
     var preferences = AppPreferences()
-    var batteryHistory = BatteryHistory()
-    /// Which rule holds the mouse right now, and the profile to come back to.
-    var automation = ProfileAutomation()
-    /// The profile that the automation wants but could not select yet, because the mouse sleeps or
-    /// the user has edits that are not applied.
-    var pendingAutomationSlot: Int?
+    var isDemo = false
+    var isFirstLaunch = false
+    /// Set when another app already uses one of the global shortcuts.
+    var shortcutProblem: String?
+}
 
-    var isAttached: Bool {
-        switch connection {
-        case .waitingForStatus, .dongleOnlyMouseOff, .linked: true
-        default: false
-        }
+// MARK: - Derived values
+
+extension DeviceState {
+    var isLinked: Bool { connection == .linked }
+
+    /// True when the mouse can take a change now.
+    var isReady: Bool {
+        isLinked && deviceSettings != nil && !isBusy
     }
 
-    var isLinked: Bool { connection == .linked }
+    /// True while an operation of several packets runs.
+    var isBusy: Bool { isLoadingSettings || isApplying || isResetting || switchingToSlot != nil }
+
+    /// The slot that is active, or will be in a moment.
+    var upcomingSlot: Int { switchingToSlot ?? library.activeSlot }
+
+    var visibleProblem: Problem? { problem ?? fileProblem }
 
     var activeProfile: MouseProfile { library.active }
 
-    /// The profile as the UI should draw it: the active one shows the draft, so that color edits
-    /// appear in the profile list while the user drags the color picker.
+    /// The profile as the UI should draw it: with the edits that were not applied yet, so that a
+    /// color appears in the profile list while the user drags the color picker.
     func displayedSettings(for profile: MouseProfile) -> MouseSettings {
-        profile.slot == library.activeSlot ? draft : profile.settings
+        if profile.slot == library.activeSlot { return draft }
+        guard let held = heldEdits[profile.slot] else { return profile.settings }
+        // The profile can have changed since, for example through "Copy to all profiles".
+        return held.draft.rebased(from: held.base, onto: profile.settings)
     }
 
-    var isDirty: Bool {
+    /// True when the user changed something that Apply did not write yet.
+    var hasUnappliedEdits: Bool { draft != library.active.settings }
+
+    func hasUnappliedEdits(slot: Int) -> Bool {
+        slot == library.activeSlot ? hasUnappliedEdits : heldEdits[slot] != nil
+    }
+
+    /// True while there is something for Apply to do, now or as soon as the mouse is back. This
+    /// includes a profile whose light was never written: the mouse may show something else.
+    var needsApply: Bool {
+        if hasUnappliedEdits { return true }
         guard let deviceSettings else { return false }
         return !MouseSettings.diff(from: deviceSettings, to: draft).isEmpty
     }
 
-    /// True when the user changed something that Apply did not write yet. Unlike `isDirty`, this
-    /// stays false for a profile whose lighting was never written, where `isDirty` is always true.
-    var hasUnappliedEdits: Bool { draft != library.active.settings }
-
-    /// True while there is something for Apply to do, now or as soon as the mouse is back.
-    var needsApply: Bool { isDirty || hasUnappliedEdits }
-
-    /// What the battery history says about the time that is left.
-    var batteryForecast: String {
-        if isCharging { return "Charging" }
-        guard batteryPercent != nil else { return isAttached ? "Mouse off or asleep" : "Not connected" }
-        return batteryHistory.timeRemaining().map(BatteryHistory.describe) ?? "Learning how long it lasts"
-    }
-
-    /// What Apply is going to write, for example "DPI and 2 buttons changed".
-    var editSummary: String {
-        guard hasUnappliedEdits else { return "This look is not on the mouse yet" }
-        let diff = MouseSettings.diff(from: library.active.settings, to: draft)
-        var parts: [String] = []
-        if diff.dpi != nil { parts.append("DPI") }
-        if diff.pollingRate != nil { parts.append("polling rate") }
-        if !diff.lighting.isEmpty { parts.append("lighting") }
-        if !diff.buttons.isEmpty { parts.append(diff.buttons.count == 1 ? "1 button" : "\(diff.buttons.count) buttons") }
-        guard let first = parts.first else { return "Changes to apply" }
-        parts[0] = first.prefix(1).uppercased() + first.dropFirst()
-        return parts.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) + " changed"
+    /// What a button does in the draft. Nil when the mouse runs a macro on it that this app did not
+    /// write and cannot read.
+    func action(of button: ButtonID) -> ButtonAction? {
+        if let action = draft.buttons[button] { return action }
+        return deviceSettings != nil && deviceSettings?.buttons[button] == nil ? nil : .factoryDefault
     }
 
     /// The shell color that the mouse reports, for the drawing of it.
     var finish: MouseFinish { MouseFinish(skuColor: deviceInformation?.skuColor) }
 
+    // MARK: Text
+
+    /// What the battery history says about the time that is left.
+    var batteryForecast: String {
+        if isCharging { return batteryPercent == 100 ? "Fully charged" : "Charging" }
+        guard batteryPercent != nil else { return "Unknown while the mouse is away" }
+        return batteryHistory.timeRemaining().map(BatteryHistory.describe) ?? "Learning how long it lasts"
+    }
+
+    /// What Apply is going to write, for example "DPI and 2 buttons changed".
+    var editSummary: String {
+        let fields = draft.changedFields(from: library.active.settings)
+        guard !fields.isEmpty else {
+            if hasUnappliedEdits { return "DPI stage changed" }
+            return onlyLightDiffers ? "The mouse may show another light" : "The mouse holds other values"
+        }
+        var parts: [String] = []
+        if fields.contains(where: { if case .dpiStage = $0 { true } else { false } }) { parts.append("DPI") }
+        if fields.contains(.pollingRate) { parts.append("polling rate") }
+        if fields.contains(where: { if case .lighting = $0 { true } else { false } }) { parts.append("lighting") }
+        let buttons = fields.count { if case .button = $0 { true } else { false } }
+        if buttons > 0 { parts.append(buttons == 1 ? "1 button" : "\(buttons) buttons") }
+        parts[0] = parts[0].prefix(1).uppercased() + parts[0].dropFirst()
+        return parts.formatted(.list(type: .and).locale(Locale(identifier: "en_US"))) + " changed"
+    }
+
+    /// True when the mouse holds this profile except, perhaps, for its light.
+    var onlyLightDiffers: Bool {
+        guard let deviceSettings else { return true }
+        let diff = MouseSettings.diff(from: deviceSettings, to: draft)
+        return !diff.touchesProfileSettings && diff.buttons.isEmpty
+    }
+
     var connectionDescription: String {
         switch connection {
-        case .noDongle: "No dongle connected"
-        case .waitingForStatus: "Dongle connected, waiting for status"
-        case .dongleOnlyMouseOff: "Dongle connected, mouse off or asleep"
-        case .linked: "Mouse connected"
-        case .permissionDenied: "Input Monitoring permission required"
-        case .busyElsewhere: "Interface in use by another app"
-        case .error(let message): "Error: \(message)"
+        case .noDongle: "No mouse found"
+        case .waitingForStatus: "Looking for the mouse…"
+        case .dongleOnlyMouseOff: "Mouse asleep or off"
+        case .linked: deviceInfo?.isWired == true ? "Connected by cable" : "Connected wirelessly"
+        case .permissionDenied: "Input Monitoring is off"
+        case .busyElsewhere: "In use by another app"
+        case .error: "Could not open the mouse"
         }
     }
 }

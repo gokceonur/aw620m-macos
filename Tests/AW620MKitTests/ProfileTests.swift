@@ -1,4 +1,5 @@
 import Testing
+
 @testable import AW620MKit
 
 @Suite struct ProfileTests {
@@ -115,11 +116,12 @@ import Testing
         if case .writeMacroRow(let rowSlot, 0, let actions) = commands[0] {
             #expect(rowSlot == slot)
             // Header, press of consumer usage 0x00CD, release with the 250 ms tail.
-            #expect(actions.map(\.bytes) == [
-                [2, 0, 12, 0, 0, 0],
-                [2, 0xCD, 0x00, 0, 0, 0],
-                [2, 0, 0, 0, 0xFA, 0],
-            ])
+            #expect(
+                actions.map(\.bytes) == [
+                    [2, 0, 12, 0, 0, 0],
+                    [2, 0xCD, 0x00, 0, 0, 0],
+                    [2, 0, 0, 0, 0xFA, 0],
+                ])
         } else {
             Issue.record("first command should write the macro row")
         }
@@ -138,9 +140,10 @@ import Testing
     @Test func previousProfileIsWrittenAsDisabledAndHandledByTheApp() {
         #expect(ButtonAction.previousProfile.isHandledByApp)
         #expect(!ButtonAction.cycleProfile.isHandledByApp)
-        #expect(ButtonAction.previousProfile.commands(for: .dpiDown, profile: 3) == [
-            .setButton(.dpiDown, function: ButtonFunctionCode.disabled, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0),
-        ])
+        #expect(
+            ButtonAction.previousProfile.commands(for: .dpiDown, profile: 3) == [
+                .setButton(.dpiDown, function: ButtonFunctionCode.disabled, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)
+            ])
         #expect(ButtonAction.previousProfile.macroSlot(for: .dpiDown, profile: 3) == 0)
     }
 
@@ -152,10 +155,10 @@ import Testing
         let snapshot = DeviceSnapshot(information: info, settings: onMouse, opaqueFunctionCodes: [.side1: slot, .side2: 40])
         var stored = MouseSettings(profileIndex: 2)
         stored.buttons = [
-            .dpiDown: .previousProfile,      // the mouse says "disabled": trusted
-            .wheel: .disabled,               // really disabled
-            .side1: .media(.volumeUp),       // points at the app's slot: trusted
-            .side2: .media(.volumeDown),     // points at a foreign slot: left out, written again
+            .dpiDown: .previousProfile, // the mouse says "disabled": trusted
+            .wheel: .disabled, // really disabled
+            .side1: .media(.volumeUp), // points at the app's slot: trusted
+            .side2: .media(.volumeDown), // points at a foreign slot: left out, written again
         ]
         let merged = snapshot.merged(with: stored, lightingIsOnMouse: false)
         #expect(merged.buttons[.dpiDown] == .previousProfile)

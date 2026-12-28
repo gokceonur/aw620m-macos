@@ -133,10 +133,10 @@ public enum KeyCodeMap {
     /// Left/right are not distinguished by the flags, so the left-hand bits are set.
     public static func modifiers(fromFlags flags: UInt) -> HIDModifiers {
         var result: HIDModifiers = []
-        if flags & (1 << 18) != 0 { result.insert(.leftControl) }   // NSEvent.ModifierFlags.control
-        if flags & (1 << 19) != 0 { result.insert(.leftAlt) }       // .option
-        if flags & (1 << 17) != 0 { result.insert(.leftShift) }     // .shift
-        if flags & (1 << 20) != 0 { result.insert(.leftCommand) }   // .command
+        if flags & (1 << 18) != 0 { result.insert(.leftControl) } // NSEvent.ModifierFlags.control
+        if flags & (1 << 19) != 0 { result.insert(.leftAlt) } // .option
+        if flags & (1 << 17) != 0 { result.insert(.leftShift) } // .shift
+        if flags & (1 << 20) != 0 { result.insert(.leftCommand) } // .command
         return result
     }
 }

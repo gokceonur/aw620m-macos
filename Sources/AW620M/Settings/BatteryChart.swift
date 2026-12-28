@@ -2,24 +2,44 @@ import AW620MKit
 import Charts
 import SwiftUI
 
-/// The battery level of the last two weeks. One series, so it needs no legend.
+enum BatteryRange: Int, CaseIterable {
+    case threeDays = 3
+    case twoWeeks = 14
+    case month = 30
+
+    var label: String {
+        switch self {
+        case .threeDays: "3 days"
+        case .twoWeeks: "2 weeks"
+        case .month: "30 days"
+        }
+    }
+}
+
+/// The battery level over time. One series, so it needs no legend.
 struct BatteryChart: View {
     let history: BatteryHistory
+    let range: BatteryRange
     var now = Date()
     @Environment(\.lightAccent) private var accent
     @State private var hoveredDate: Date?
 
-    private var start: Date { now.addingTimeInterval(-14 * 24 * 3600) }
-    private var samples: [BatterySample] { history.samples.filter { $0.date >= start } }
+    private var start: Date { now.addingTimeInterval(-Double(range.rawValue) * 24 * 3600) }
+
+    /// The samples in range, plus the one before it: the line then starts at the left edge.
+    private var samples: [BatterySample] {
+        guard let first = history.samples.firstIndex(where: { $0.date >= start }) else { return history.samples.suffix(1) }
+        return Array(history.samples[max(first - 1, 0)...])
+    }
 
     /// The first sample of every charge.
     private var charges: [BatterySample] {
-        samples.indices.filter { samples[$0].isCharging && ($0 == samples.startIndex || !samples[$0 - 1].isCharging) }.map { samples[$0] }
+        samples.indices.filter { samples[$0].isCharging && samples[$0].date >= start && ($0 == samples.startIndex || !samples[$0 - 1].isCharging) }.map { samples[$0] }
     }
 
     private var hovered: BatterySample? {
         guard let hoveredDate else { return nil }
-        return samples.min { abs($0.date.timeIntervalSince(hoveredDate)) < abs($1.date.timeIntervalSince(hoveredDate)) }
+        return samples.filter { $0.date >= start }.min { abs($0.date.timeIntervalSince(hoveredDate)) < abs($1.date.timeIntervalSince(hoveredDate)) }
     }
 
     var body: some View {
@@ -58,19 +78,20 @@ struct BatteryChart: View {
         }
         .chartXSelection(value: $hoveredDate)
         .chartXScale(domain: start...now)
-        .chartYScale(domain: 0...100)
+        .chartYScale(domain: 0...100, range: .plotDimension(padding: 2))
         .chartYAxis {
             AxisMarks(values: [0, 50, 100]) { value in
                 AxisGridLine().foregroundStyle(.primary.opacity(0.1))
-                AxisValueLabel { Text("\(value.as(Int.self) ?? 0)%").font(.caption2) }
+                AxisValueLabel { Text("\(value.as(Int.self) ?? 0)%").font(.caption) }
             }
         }
         .chartXAxis {
-            AxisMarks(values: .stride(by: .day, count: 3)) { _ in
-                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).font(.caption2)
+            AxisMarks(preset: .aligned, values: .stride(by: .day, count: max(range.rawValue / 4, 1))) { _ in
+                AxisValueLabel(format: .dateTime.day().month(.abbreviated)).font(.caption)
             }
         }
-        .frame(height: 130)
-        .accessibilityLabel("Battery level of the last 14 days")
+        .chartPlotStyle { $0.clipped() }
+        .frame(height: 140)
+        .accessibilityLabel("Battery level of the last \(range.label)")
     }
 }

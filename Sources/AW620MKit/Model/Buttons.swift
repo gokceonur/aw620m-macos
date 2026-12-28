@@ -181,39 +181,24 @@ public enum ButtonAction: Sendable, Hashable {
     /// The packets that assign this action to `button` of onboard profile `profile`, excluding
     /// profile selection and save.
     public func commands(for button: ButtonID, profile: Int = 1) -> [Command] {
+        let slot = ButtonAction.macroSlot(profile: profile, button: button)
+        func assign(_ function: UInt8, key: UInt8 = 0) -> Command {
+            .setButton(button, function: function, repeatMode: 0, redefinedType: 0, key1: key, key2: 0)
+        }
         switch self {
-        case .factoryDefault:
-            return [.setButton(button, function: ButtonFunctionCode.factoryDefault, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
-        case .disabled:
-            return [.setButton(button, function: ButtonFunctionCode.disabled, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
-        case .mouse(let function):
-            return [.setButton(button, function: ButtonFunctionCode.redefinedKey, repeatMode: 0, redefinedType: 0, key1: function.rawValue, key2: 0)]
-        case .dpiUp:
-            return [.setButton(button, function: ButtonFunctionCode.dpiUp, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
-        case .dpiDown:
-            return [.setButton(button, function: ButtonFunctionCode.dpiDown, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
-        case .sniper:
-            return [.setButton(button, function: ButtonFunctionCode.sniper, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
-        case .cycleProfile:
-            return [.setButton(button, function: ButtonFunctionCode.changeProfile, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
-        case .previousProfile:
-            return [.setButton(button, function: ButtonFunctionCode.disabled, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
-        case .fn1:
-            return [.setButton(button, function: ButtonFunctionCode.fn1, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
-        case .fn2:
-            return [.setButton(button, function: ButtonFunctionCode.fn2, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0)]
+        case .factoryDefault: return [assign(ButtonFunctionCode.factoryDefault)]
+        case .disabled, .previousProfile: return [assign(ButtonFunctionCode.disabled)]
+        case .mouse(let function): return [assign(ButtonFunctionCode.redefinedKey, key: function.rawValue)]
+        case .dpiUp: return [assign(ButtonFunctionCode.dpiUp)]
+        case .dpiDown: return [assign(ButtonFunctionCode.dpiDown)]
+        case .sniper: return [assign(ButtonFunctionCode.sniper)]
+        case .cycleProfile: return [assign(ButtonFunctionCode.changeProfile)]
+        case .fn1: return [assign(ButtonFunctionCode.fn1)]
+        case .fn2: return [assign(ButtonFunctionCode.fn2)]
         case .keyboard(let key):
-            let slot = ButtonAction.macroSlot(profile: profile, button: button)
-            return [
-                .writeMacroRow(slot: slot, page: 0, actions: ButtonAction.macroActions(for: key)),
-                .setButton(button, function: slot, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0),
-            ]
+            return [.writeMacroRow(slot: slot, page: 0, actions: ButtonAction.macroActions(for: key)), assign(slot)]
         case .media(let key):
-            let slot = ButtonAction.macroSlot(profile: profile, button: button)
-            return [
-                .writeMacroRow(slot: slot, page: 0, actions: ButtonAction.macroActions(for: key)),
-                .setButton(button, function: slot, repeatMode: 0, redefinedType: 0, key1: 0, key2: 0),
-            ]
+            return [.writeMacroRow(slot: slot, page: 0, actions: ButtonAction.macroActions(for: key)), assign(slot)]
         }
     }
 

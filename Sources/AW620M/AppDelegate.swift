@@ -1,64 +1,92 @@
-import AppKit
 import AW620MKit
+import AppKit
 import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let state: DeviceState
+    let state = DeviceState()
     let coordinator: DeviceCoordinator
     let settings: SettingsWindowController
-    private var showSettingsSignal: DispatchSourceSignal?
     private let overlay = OverlayController()
     private let appWatcher = AppWatcher()
-    private var debugSnapshot: DebugSnapshot?
-    private let demo: DemoScript?
+    private let shortcuts: GlobalShortcuts
+    private let demo = DemoScript()
 
     override init() {
-        demo = DemoScript()
-        let transport: any HIDTransport = demo?.transport ?? IOKitHIDTransport()
-        state = DeviceState()
         state.isDemo = demo != nil
-        coordinator = DeviceCoordinator(state: state, transport: transport)
+        let files = demo == nil ? DataFolder.standard() : DataFolder.demo()
+        let coordinator = DeviceCoordinator(state: state, transport: demo?.transport ?? IOKitHIDTransport(), files: files)
+        self.coordinator = coordinator
+        if let demo { state.batteryHistory = .demo(level: demo.batteryLevel) }
         settings = SettingsWindowController(state: state, coordinator: coordinator)
+        shortcuts = GlobalShortcuts { slot in Task { await coordinator.requestProfile(slot) } }
         super.init()
     }
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
+    /// Before a file or a link that started the app opens the window, which shows the Dock icon again.
+    func applicationWillFinishLaunching(_ notification: Notification) {
         // A bare `swift run` binary has no Info.plist, so LSUIElement does not apply; hide the Dock icon here.
         NSApp.setActivationPolicy(.accessory)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let options = LaunchOptions()
         // Development aid for `scripts/make-icon.sh`: writes the app icon and quits.
-        if let index = CommandLine.arguments.firstIndex(of: "--render-icon"), CommandLine.arguments.count > index + 1 {
-            AppIcon.write(to: URL(fileURLWithPath: CommandLine.arguments[index + 1]))
+        if let path = options.value(after: "--render-icon") {
+            AppIcon.write(to: URL(fileURLWithPath: path))
             exit(0)
         }
         coordinator.showOverlay = { [overlay] in overlay.show($0) }
-        appWatcher.start { [coordinator] in coordinator.appBecameActive($0) }
+        coordinator.preferencesChanged = { [weak self] in self?.updateShortcuts($0) }
+        updateShortcuts(state.preferences)
+        appWatcher.start(
+            appActivated: { [coordinator] in coordinator.appBecameActive($0) },
+            macWokeUp: { [coordinator] in Task { await coordinator.refreshStatus() } }
+        )
+        demo?.run(coordinator: coordinator, settings: settings)
         Task { await coordinator.start() }
-        if CommandLine.arguments.contains("--show-settings") {
+        // The first time, a new symbol in a full menu bar is easy to miss.
+        if options.contains("--show-settings") || (state.isFirstLaunch && !state.isDemo) || state.fileProblem != nil {
             settings.show()
-        }
-        // `kill -USR1 <pid>` opens the settings window; handy for scripts and for testing focus.
-        signal(SIGUSR1, SIG_IGN)
-        let source = DispatchSource.makeSignalSource(signal: SIGUSR1, queue: .main)
-        source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.settings.show() }
-        }
-        source.resume()
-        showSettingsSignal = source
-        demo?.run(coordinator: coordinator)
-        debugSnapshot = DebugSnapshot { [state, coordinator, settings] in
-            AnyView(MenuBarPopover(state: state, coordinator: coordinator, settings: settings))
         }
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
-        let coordinator = self.coordinator
-        let semaphore = DispatchSemaphore(value: 0)
-        Task.detached {
-            await coordinator.stop()
-            semaphore.signal()
+    private func updateShortcuts(_ preferences: AppPreferences) {
+        let taken = shortcuts.setEnabled(preferences.usesGlobalShortcuts)
+        state.shortcutProblem = taken.isEmpty ? nil : "Another app already uses \(taken.map { "⌃⌥\($0)" }.formatted(.list(type: .and)))."
+    }
+
+    /// The menu bar symbol can hide behind the notch. Opening the app a second time then still leads
+    /// to the window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        settings.show()
+        return false
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if url.isFileURL {
+                settings.show()
+                ProfileFiles.open(url, into: coordinator)
+            } else if let command = RemoteCommand(url: url) {
+                carryOut(command)
+            }
         }
-        _ = semaphore.wait(timeout: .now() + 1)
+    }
+
+    private func carryOut(_ command: RemoteCommand) {
+        switch command {
+        case .selectProfile(let slot): Task { await coordinator.requestProfile(slot) }
+        case .stepProfile(let offset): Task { await coordinator.requestProfile(stepping: offset) }
+        case .selectStage(let index): Task { await coordinator.requestDPIStage(index) }
+        case .openSettings(let tab): settings.show(tab: tab)
+        }
+    }
+
+    /// Only the files need care here. macOS closes the dongle together with the process, and waiting
+    /// for the device from here would block the main thread that it needs.
+    func applicationWillTerminate(_ notification: Notification) {
+        coordinator.saveEdits()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -25,11 +25,6 @@ public actor FakeTransport: HIDTransport {
             self.delay = delay
             self.dropFirst = dropFirst
         }
-
-        /// Answers packets whose first byte is `opcode` with fixed replies.
-        public static func firstByte(_ opcode: UInt8, replies: [[UInt8]], delay: Duration = .zero, dropFirst: Int = 0) -> Rule {
-            Rule(String(format: "firstByte 0x%02x", opcode), matches: { $0[0] == opcode }, replies: { _ in replies }, delay: delay, dropFirst: dropFirst)
-        }
     }
 
     public nonisolated let events: AsyncStream<TransportEvent>
@@ -117,11 +112,12 @@ public actor FakeTransport: HIDTransport {
 
     /// Reports that the mouse lost its link, and keeps saying so when it is asked.
     public func fallAsleep() {
-        rules.insert(Rule(
-            "asleep",
-            matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.rfLink },
-            replies: { _ in [FakeTransport.rfLinkReport(linked: false)] }
-        ), at: 0)
+        rules.insert(
+            Rule(
+                "asleep",
+                matches: { $0[0] == ProtocolConstants.Family.get && $0[1] == ProtocolConstants.Sub.rfLink },
+                replies: { _ in [FakeTransport.rfLinkReport(linked: false)] }
+            ), at: 0)
         emit(FakeTransport.rfLinkReport(linked: false))
     }
 
@@ -131,13 +127,23 @@ public actor FakeTransport: HIDTransport {
             for index in rules.indices where rules[index].matches(step.packet) { _ = rules[index].replies(step.packet) }
         }
         var push = Packet(prefix: [ProtocolConstants.Family.get, ProtocolConstants.Sub.buttonEvent, 0x0A, 0x00]).bytes
-        emit({ push[12] = 0x42; return push }())
+        emit(
+            {
+                push[12] = 0x42; return push
+            }())
         push[12] = 0
         emit(push)
     }
 
     public func addRule(_ rule: Rule) {
         rules.append(rule)
+    }
+
+    /// Lets packets with this subcommand vanish, as if the radio link lost them. Nil ends it.
+    public func losePackets(sub: UInt8?) {
+        rules.removeAll { $0.name == "lost" }
+        guard let sub else { return }
+        rules.insert(Rule("lost", matches: { $0[1] == sub }, replies: { _ in [] }), at: 0)
     }
 
     public func clearWrites() {
@@ -161,7 +167,7 @@ public actor FakeTransport: HIDTransport {
     /// A transport that behaves like a linked mouse at 76 %, losing one percent per minute.
     /// It keeps DPI, polling rate and the button map per onboard profile, so the profile UI can be
     /// developed without hardware. Every other `0x40` packet is acknowledged with an echo.
-    public static func demo(startBattery: Int = 76) -> FakeTransport {
+    public static func demo(startBattery: Int = 76, isAttached: Bool = true) -> FakeTransport {
         let started = Date()
         let mouse = DemoMouse()
         let status = Rule(
@@ -203,7 +209,7 @@ public actor FakeTransport: HIDTransport {
             },
             delay: .milliseconds(20)
         )
-        return FakeTransport(rules: [status, link, deviceInfo, buttonMap, ack])
+        return FakeTransport(rules: [status, link, deviceInfo, buttonMap, ack], attachOnStart: isAttached ? .demoDongle : nil)
     }
 
     /// The memory of the demo mouse. Rules run on the transport actor, but they are plain

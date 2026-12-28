@@ -1,5 +1,5 @@
-import AppKit
 import AW620MKit
+import AppKit
 import SwiftUI
 
 /// A control that records the next key press as a HID usage plus modifiers.
@@ -35,12 +35,12 @@ final class KeyCaptureView: NSView {
     private let label = NSTextField(labelWithString: "")
     private var monitor: Any?
     private var isCapturing = false { didSet { refreshLabel(); needsDisplay = true } }
-    private static let cornerRadius: CGFloat = 9
+    private static let cornerRadius = Radius.tile
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         label.alignment = .center
-        label.font = .preferredFont(forTextStyle: .callout)
+        label.font = .preferredFont(forTextStyle: .body)
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         NSLayoutConstraint.activate([
@@ -50,6 +50,7 @@ final class KeyCaptureView: NSView {
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
+        setAccessibilityEnabled(true)
         refreshLabel()
     }
 
@@ -65,9 +66,10 @@ final class KeyCaptureView: NSView {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.75, dy: 0.75), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
         (isCapturing ? accent.withAlphaComponent(0.2) : NSColor.labelColor.withAlphaComponent(0.055)).setFill()
         path.fill()
-        guard isCapturing else { return }
-        accent.setStroke()
-        path.lineWidth = 1.5
+        // The dashed border says "put something in here"; it turns solid while the field listens.
+        (isCapturing ? accent : NSColor.labelColor.withAlphaComponent(0.28)).setStroke()
+        path.lineWidth = isCapturing ? 1.5 : 1
+        if !isCapturing { path.setLineDash([4, 3], count: 2, phase: 0) }
         path.stroke()
     }
 
@@ -137,7 +139,7 @@ final class KeyCaptureView: NSView {
     }
 
     private func refreshLabel() {
-        label.stringValue = isCapturing ? "Press a key, or Escape to cancel" : (key.usage == 0 ? "Record a key or shortcut" : HIDKeyboardUsage.describe(key))
+        label.stringValue = isCapturing ? "Press a key, or Escape to cancel" : (key.usage == 0 ? "Record a key or shortcut" : "\(HIDKeyboardUsage.symbols(of: key).joined(separator: " "))   ·   click to change")
         label.textColor = isCapturing ? accent : .labelColor
         setAccessibilityLabel("Keyboard key: \(label.stringValue)")
     }

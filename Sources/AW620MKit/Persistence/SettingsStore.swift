@@ -24,7 +24,8 @@ public struct SettingsStore: Sendable {
 
     /// The default location inside Application Support.
     public static func standard(fileManager: FileManager = .default) -> SettingsStore {
-        let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        let base =
+            fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
         return SettingsStore(fileURL: base.appendingPathComponent("AW620M/settings.json"))
     }
@@ -44,14 +45,15 @@ public struct SettingsStore: Sendable {
         return try decoder.decode(ProfileLibrary.self, from: data).normalized()
     }
 
-    /// Atomic write with sorted keys so the file diffs cleanly.
     public func save(_ library: ProfileLibrary) throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(library.normalized())
-        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: fileURL, options: .atomic)
+        try file.save(library.normalized())
     }
+
+    /// See `JSONFile.setAside`.
+    @discardableResult
+    public func setAside() throws -> URL? { try file.setAside() }
+
+    private var file: JSONFile<ProfileLibrary> { JSONFile(fileURL: fileURL) }
 
     private struct SchemaProbe: Decodable {
         let schemaVersion: Int

@@ -19,8 +19,6 @@ public actor MouseDevice {
 
     public private(set) var info: DeviceInfo?
     public private(set) var lastStatus: StatusReport?
-    public private(set) var lastStatusDate: Date?
-    public private(set) var lastOpenFailure: TransportError?
     /// Nil until the dongle has answered a link query. A wired mouse is always linked.
     public private(set) var isMouseLinked: Bool?
 
@@ -97,14 +95,12 @@ public actor MouseDevice {
 
     public var isAttached: Bool { info != nil }
 
-
     // MARK: Incoming
 
     private func handle(_ event: TransportEvent) {
         switch event {
         case .attached(let deviceInfo):
             info = deviceInfo
-            lastOpenFailure = nil
             isMouseLinked = deviceInfo.isWired ? true : nil
             publish(.attached(deviceInfo))
             startRefreshTimer()
@@ -126,7 +122,6 @@ public actor MouseDevice {
             switch response {
             case .status(let status):
                 lastStatus = status
-                lastStatusDate = Date()
                 setLinked(true)
                 publish(.status(status))
             case .rfLink(let link):
@@ -144,7 +139,6 @@ public actor MouseDevice {
             }
             publish(.report(bytes, response))
         case .openFailed(_, let error):
-            lastOpenFailure = error
             publish(.openFailed(error))
         }
     }
@@ -186,6 +180,8 @@ public actor MouseDevice {
     public func send(_ packet: Packet, expectingReply matcher: ReplyMatcher? = nil) async throws -> [UInt8]? {
         await acquire()
         defer { release() }
+        // The caller may have given up while the packet waited in the queue.
+        try Task.checkCancellation()
         guard info != nil else { throw DeviceError.notAttached }
 
         var attempt = 0

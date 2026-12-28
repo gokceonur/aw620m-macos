@@ -2,23 +2,23 @@ import AW620MKit
 import Foundation
 
 let usage = """
-hidprobe — AW620M configuration-interface probe (see docs/protocol.md)
+    hidprobe — AW620M configuration-interface probe (see docs/protocol.md)
 
-  list                                   HID interfaces of the mouse/dongle (no permission needed)
-  listen  [--seconds N] [--out f.hex]    print every input report for N seconds (default 90)
-  record  <f.jsonl> [--seconds N]        like listen, writing {t, dir, hex} lines
-  status                                 c0 0a battery/link query
-  rflink                                 c0 09 RF link query
-  info                                   c0 00 device information (firmware, DPI, polling)
-  buttons                                c0 02 button map
-  send <hex…> [--wait ms] [--record f]   write one 64-byte packet and print replies
-  script <file> [--wait ms] [--record f] one packet per line, `sleep <ms>`, `#` comments
-  pollrate [--seconds N]                 measure pointer reports/s (does not touch the config channel)
-  keys [f.jsonl] [--seconds N]           print reports of the mouse's keyboard interface (remap check)
+      list                                   HID interfaces of the mouse/dongle (no permission needed)
+      listen  [--seconds N] [--out f.hex]    print every input report for N seconds (default 90)
+      record  <f.jsonl> [--seconds N]        like listen, writing {t, dir, hex} lines
+      status                                 c0 0a battery/link query
+      rflink                                 c0 09 RF link query
+      info                                   c0 00 device information (firmware, DPI, polling)
+      buttons                                c0 02 button map
+      send <hex…> [--wait ms] [--record f]   write one 64-byte packet and print replies
+      script <file> [--wait ms] [--record f] one packet per line, `sleep <ms>`, `#` comments
+      pollrate [--seconds N]                 measure pointer reports/s (does not touch the config channel)
+      keys [f.jsonl] [--seconds N]           print reports of the mouse's keyboard interface (remap check)
 
-  --dry-run   print what would be sent, send nothing
-  --i-know    override the guard list for denied (never forbidden) packets
-"""
+      --dry-run   print what would be sent, send nothing
+      --i-know    override the guard list for denied (never forbidden) packets
+    """
 
 func parse(_ args: [String]) throws -> (command: String, options: ProbeOptions) {
     guard let command = args.first else { throw ProbeError.usage(usage) }
