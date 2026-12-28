@@ -7,11 +7,12 @@ accent rengi mouse'un ışığından geliyor, UI dili İngilizce. Hedef, aynı �
 
 ## Başlangıçtaki durum
 
-- Build temiz, 100 test geçiyor, lint yok.
+- Build temiz, 117 test geçiyor, lint yok.
 - Dongle bu Mac'e takılı değil. Bütün doğrulama `--demo` (in-memory mouse) ile yapılıyor.
 - Ekranların ilk hali: `docs/10x/before/`.
 
-Bütün maddeler uygulandı ve final kod baştan sona gezildi (☑). Sonuçlar ve kalan elle test'ler:
+1–40 arasındaki maddeler uygulandı ve final kod baştan sona gezildi (☑). 41, yani gerçek mouse ile
+doğrulama, yapılamadı; nedeni maddede yazıyor. Sonuçlar ve kalan elle test'ler:
 [REPORT.md](REPORT.md).
 
 "Kanıt" sütunu, sorunun nasıl görüldüğünü söyler: **çalıştırıldı** (app üzerinde tekrarlandı) ya da **kod**.
@@ -80,6 +81,12 @@ Bütün maddeler uygulandı ve final kod baştan sona gezildi (☑). Sonuçlar v
 | 38 | Import edilen dosya güvenilmez girdi sayılıyor: sol tuş ataması atılıyor, büyük sayılar overflow yapmıyor. | ☑ |
 | 39 | DPI fader'ları VoiceOver için gerçek slider; toggle'lar iki kez okunmuyor. | ☑ |
 | 40 | ⌘W pencereyi kapatmıyordu (son turda bulundu). "Close Window" File menüsüne geri geldi. | ☑ |
+
+## Yapılamayan
+
+| # | İş | Neden | Durum |
+|---|---|---|---|
+| 41 | Değişiklikleri gerçek AW620M üzerinde doğrulamak | Fiziksel cihaza bağlı: dongle ve kablolu mouse bu Mac'te görünmüyor (27 Aralık'ta `ioreg`, 28 Aralık'ta `hidprobe list` ve `ioreg` ile bakıldı). Mouse'a giden komutların byte'ları değişmedi ve golden packet test'leri geçiyor. Adımlar `docs/verification-checklist.md` §7'de. | yapılamadı, Onur'a bağlı |
 
 ## Kararlar
 
